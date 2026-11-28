@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { Document, Sort } from "mongodb";
 import { z } from "zod";
 
 import type { DeliveryAddress } from "./orders.functions";
@@ -121,6 +122,97 @@ export const getKitchenBoard = createServerFn({ method: "GET" }).handler(async (
     logs,
   };
 });
+
+const kitchenClosedOrdersInput = z
+  .object({
+    search: z.string().trim().max(100).default(""),
+    dateStart: z.string().datetime().optional(),
+    dateEnd: z.string().datetime().optional(),
+    minTotalCents: z.number().int().min(0).max(100_000_000).optional(),
+    maxTotalCents: z.number().int().min(0).max(100_000_000).optional(),
+    sort: z.enum(["recent", "oldest", "total_asc", "total_desc"]).default("recent"),
+    page: z.number().int().min(1).max(100_000).default(1),
+  })
+  .refine(
+    ({ dateStart, dateEnd }) =>
+      (dateStart === undefined && dateEnd === undefined) ||
+      (dateStart !== undefined &&
+        dateEnd !== undefined &&
+        new Date(dateStart).getTime() < new Date(dateEnd).getTime()),
+    { path: ["dateStart"], message: "Choose a valid date range." },
+  );
+
+export const getKitchenClosedOrders = createServerFn({ method: "GET" })
+  .validator((data: unknown) => kitchenClosedOrdersInput.parse(data))
+  .handler(async ({ data }) => {
+    await requireStaff();
+    const { collection, getMongoDatabase } = await import("./mongodb.server");
+    const { db } = await getMongoDatabase();
+    const conditions: Document[] = [
+      { status: { $in: ["completed", "cancelled"] } },
+      {
+        $or: [
+          { payment_status: { $exists: false } },
+          { payment_status: { $in: ["not_charged", "paid"] } },
+        ],
+      },
+    ];
+
+    if (data.search) {
+      const literalSearch = data.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const searchConditions: Document[] = [
+        { customer_name: { $regex: literalSearch, $options: "i" } },
+        { customer_phone: { $regex: literalSearch, $options: "i" } },
+      ];
+      if (/^\d+$/.test(data.search)) {
+        searchConditions.push({ order_number: Number(data.search) });
+      }
+      conditions.push({ $or: searchConditions });
+    }
+
+    if (data.dateStart && data.dateEnd) {
+      conditions.push({ created_at: { $gte: data.dateStart, $lt: data.dateEnd } });
+    }
+    if (data.minTotalCents !== undefined || data.maxTotalCents !== undefined) {
+      const total: Document = {};
+      if (data.minTotalCents !== undefined) total.$gte = data.minTotalCents;
+      if (data.maxTotalCents !== undefined) total.$lte = data.maxTotalCents;
+      conditions.push({ total_cents: total });
+    }
+
+    const filter: Document = { $and: conditions };
+    const sort: Sort =
+      data.sort === "oldest"
+        ? { created_at: 1 as const }
+        : data.sort === "total_asc"
+          ? { total_cents: 1 as const, created_at: -1 as const }
+          : data.sort === "total_desc"
+            ? { total_cents: -1 as const, created_at: -1 as const }
+            : { created_at: -1 as const };
+    const orders = collection<OrderDocument>(db, "orders");
+    const pageSize = 50;
+    const [totalCount, results] = await Promise.all([
+      orders.countDocuments(filter),
+      orders
+        .find(filter)
+        .project<OrderDocument>({ _id: 0 })
+        .sort(sort)
+        .skip((data.page - 1) * pageSize)
+        .limit(pageSize)
+        .toArray(),
+    ]);
+
+    return {
+      orders: results.map((order) => ({
+        ...order,
+        address: order.address as DeliveryAddress | null,
+        items: order.items as OrderLineSnapshot[],
+      })),
+      totalCount,
+      page: data.page,
+      pageSize,
+    };
+  });
 
 export const setOrderStatus = createServerFn({ method: "POST" })
   .validator((d: unknown) =>

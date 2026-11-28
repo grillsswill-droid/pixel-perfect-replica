@@ -1,11 +1,21 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, ChefHat, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  ArrowRight,
+  ChefHat,
+  ChevronLeft,
+  ChevronRight,
+  LogOut,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
+  getKitchenClosedOrders,
   getKitchenBoard,
   lockKitchen,
   setItemAvailability,
@@ -18,17 +28,32 @@ import type { Fulfillment, OrderLineSnapshot } from "@/lib/menu-types";
 
 type Board = Awaited<ReturnType<typeof getKitchenBoard>>;
 type UnlockedBoard = Extract<Board, { unlocked: true }>;
+type ClosedOrderSort = "recent" | "oldest" | "total_asc" | "total_desc";
+type ClosedOrderFilters = {
+  search: string;
+  dateStart?: string;
+  dateEnd?: string;
+  minTotalCents?: number;
+  maxTotalCents?: number;
+  sort: ClosedOrderSort;
+};
+
+function isClosedOrderSort(value: string): value is ClosedOrderSort {
+  return ["recent", "oldest", "total_asc", "total_desc"].includes(value);
+}
 
 export const Route = createFileRoute("/kitchen")({
-  head: () => ({ meta: [
-    { title: "Kitchen | Grill & Swill" },
-    { name: "description", content: "Grill & Swill kitchen order queue." },
-    { property: "og:title", content: "Kitchen | Grill & Swill" },
-    { property: "og:description", content: "Grill & Swill kitchen order queue." },
-    { property: "og:type", content: "website" },
-    { name: "twitter:card", content: "summary" },
-    { name: "robots", content: "noindex, nofollow" },
-  ] }),
+  head: () => ({
+    meta: [
+      { title: "Kitchen | Grill & Swill" },
+      { name: "description", content: "Grill & Swill kitchen order queue." },
+      { property: "og:title", content: "Kitchen | Grill & Swill" },
+      { property: "og:description", content: "Grill & Swill kitchen order queue." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
   component: KitchenPage,
 });
 
@@ -37,19 +62,60 @@ function KitchenPage() {
   const [passcode, setPasscode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [closedSearch, setClosedSearch] = useState("");
+  const [closedDate, setClosedDate] = useState("");
+  const [minimumTotal, setMinimumTotal] = useState("");
+  const [maximumTotal, setMaximumTotal] = useState("");
+  const [closedSort, setClosedSort] = useState<ClosedOrderSort>("recent");
+  const [appliedClosedFilters, setAppliedClosedFilters] = useState<ClosedOrderFilters>({
+    search: "",
+    sort: "recent",
+  });
+  const [closedPage, setClosedPage] = useState(1);
+  const [closedOrdersResult, setClosedOrdersResult] = useState<Awaited<
+    ReturnType<typeof getKitchenClosedOrders>
+  > | null>(null);
+  const [closedOrdersLoading, setClosedOrdersLoading] = useState(true);
+  const [closedOrdersError, setClosedOrdersError] = useState<string | null>(null);
+  const [closedRefreshKey, setClosedRefreshKey] = useState(0);
 
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      setBoard(await getKitchenBoard());
+      const nextBoard = await getKitchenBoard();
+      setBoard(nextBoard);
     } catch (e) {
       setError(e instanceof Error ? e.message : "The kitchen board couldn't be loaded.");
     }
   }, []);
 
+  const loadClosedOrders = useCallback(async () => {
+    if (!board?.unlocked) return;
+    setClosedOrdersLoading(true);
+    setClosedOrdersError(null);
+    try {
+      setClosedOrdersResult(
+        await getKitchenClosedOrders({
+          data: { ...appliedClosedFilters, page: closedPage },
+        }),
+      );
+    } catch (e) {
+      setClosedOrdersResult(null);
+      setClosedOrdersError(
+        e instanceof Error ? e.message : "Completed order history couldn't be loaded.",
+      );
+    } finally {
+      setClosedOrdersLoading(false);
+    }
+  }, [appliedClosedFilters, board?.unlocked, closedPage]);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    void loadClosedOrders();
+  }, [closedRefreshKey, loadClosedOrders]);
 
   useEffect(() => {
     if (!board?.unlocked) return;
@@ -86,6 +152,7 @@ function KitchenPage() {
         },
       });
       await refresh();
+      setClosedRefreshKey((key) => key + 1);
       toast.success("Order status updated");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't update the order.");
@@ -117,6 +184,29 @@ function KitchenPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function applyClosedOrderFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const minCents = minimumTotal ? Math.round(Number(minimumTotal) * 100) : undefined;
+    const maxCents = maximumTotal ? Math.round(Number(maximumTotal) * 100) : undefined;
+    if (minCents !== undefined && maxCents !== undefined && minCents > maxCents) {
+      setClosedOrdersError("Minimum total must be less than or equal to maximum total.");
+      return;
+    }
+    const dateStart = closedDate ? new Date(`${closedDate}T00:00:00`) : null;
+    const dateEnd = dateStart ? new Date(dateStart) : null;
+    dateEnd?.setDate(dateEnd.getDate() + 1);
+    setClosedOrdersError(null);
+    setClosedPage(1);
+    setAppliedClosedFilters({
+      search: closedSearch.trim(),
+      dateStart: dateStart?.toISOString(),
+      dateEnd: dateEnd?.toISOString(),
+      minTotalCents: minCents,
+      maxTotalCents: maxCents,
+      sort: closedSort,
+    });
   }
 
   if (!board || !board.unlocked) {
@@ -171,9 +261,6 @@ function KitchenPage() {
   const openOrders = activeBoard.orders.filter(
     (order) => order.status !== "completed" && order.status !== "cancelled",
   );
-  const closedOrders = activeBoard.orders.filter(
-    (order) => order.status === "completed" || order.status === "cancelled",
-  );
 
   return (
     <div className="min-h-[65vh] bg-background">
@@ -191,7 +278,14 @@ function KitchenPage() {
             </div>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline-light" onClick={() => void refresh()} disabled={busy}>
+            <Button
+              variant="outline-light"
+              onClick={() => {
+                void refresh();
+                setClosedRefreshKey((key) => key + 1);
+              }}
+              disabled={busy}
+            >
               <RefreshCw className="h-4 w-4" /> Refresh
             </Button>
             <Button variant="outline-light" onClick={() => void logout()} disabled={busy}>
@@ -335,31 +429,6 @@ function KitchenPage() {
                 </AnimatePresence>
               </div>
             )}
-            {closedOrders.length ? (
-              <section className="mt-8">
-                <p className="text-xs font-black tracking-widest text-primary uppercase">
-                  Recent activity
-                </p>
-                <h2 className="font-display mb-3 text-xl font-black uppercase">
-                  Completed &amp; cancelled
-                </h2>
-                <ul className="divide-y divide-border rounded-2xl bg-card px-4 shadow-card">
-                  {closedOrders.slice(0, 12).map((order) => (
-                    <li
-                      key={order.id}
-                      className="flex flex-wrap justify-between gap-2 py-3 text-sm"
-                    >
-                      <span>
-                        <b>#{order.order_number}</b> · {order.customer_name}
-                      </span>
-                      <span className="font-semibold text-muted-foreground">
-                        {statusLabel(order.status, order.fulfillment as Fulfillment)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
           </div>
           <aside>
             <p className="text-xs font-black tracking-widest text-primary uppercase">86 board</p>
@@ -387,6 +456,202 @@ function KitchenPage() {
             </div>
           </aside>
         </div>
+        <section
+          className="mt-10 border-t border-border pt-8"
+          aria-labelledby="closed-orders-title"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 id="closed-orders-title" className="font-display text-2xl font-black uppercase">
+                Completed &amp; closed orders
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Search the full order history, including orders from previous days.
+              </p>
+            </div>
+            {closedOrdersResult ? (
+              <p className="text-sm font-semibold text-muted-foreground" aria-live="polite">
+                {closedOrdersResult.totalCount}{" "}
+                {closedOrdersResult.totalCount === 1 ? "order" : "orders"}
+              </p>
+            ) : null}
+          </div>
+
+          <form
+            onSubmit={applyClosedOrderFilters}
+            className="mt-5 grid gap-3 rounded-2xl bg-card p-4 shadow-card sm:grid-cols-2 lg:grid-cols-6"
+          >
+            <label className="sm:col-span-2 lg:col-span-2">
+              <span className="mb-1.5 block text-xs font-bold">Find an order</span>
+              <input
+                type="search"
+                maxLength={100}
+                value={closedSearch}
+                onChange={(event) => setClosedSearch(event.target.value)}
+                placeholder="Order number, customer, or phone"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+              />
+            </label>
+            <label>
+              <span className="mb-1.5 block text-xs font-bold">Order date</span>
+              <input
+                type="date"
+                value={closedDate}
+                onChange={(event) => setClosedDate(event.target.value)}
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+              />
+            </label>
+            <label>
+              <span className="mb-1.5 block text-xs font-bold">Minimum total</span>
+              <input
+                type="number"
+                min="0"
+                max="1000000"
+                step="0.01"
+                inputMode="decimal"
+                value={minimumTotal}
+                onChange={(event) => setMinimumTotal(event.target.value)}
+                placeholder="$0.00"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+              />
+            </label>
+            <label>
+              <span className="mb-1.5 block text-xs font-bold">Maximum total</span>
+              <input
+                type="number"
+                min="0"
+                max="1000000"
+                step="0.01"
+                inputMode="decimal"
+                value={maximumTotal}
+                onChange={(event) => setMaximumTotal(event.target.value)}
+                placeholder="No limit"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+              />
+            </label>
+            <label>
+              <span className="mb-1.5 block text-xs font-bold">Sort by</span>
+              <select
+                value={closedSort}
+                onChange={(event) => {
+                  if (isClosedOrderSort(event.target.value)) setClosedSort(event.target.value);
+                }}
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+              >
+                <option value="recent">Most recent</option>
+                <option value="oldest">Oldest first</option>
+                <option value="total_asc">Total: low to high</option>
+                <option value="total_desc">Total: high to low</option>
+              </select>
+            </label>
+            <div className="flex items-end sm:col-span-2 lg:col-span-6">
+              <Button type="submit" variant="hero" disabled={closedOrdersLoading}>
+                <Search className="h-4 w-4" />
+                Search orders
+              </Button>
+            </div>
+          </form>
+
+          {closedOrdersError ? (
+            <p
+              role="alert"
+              className="mt-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              {closedOrdersError}
+            </p>
+          ) : null}
+          {closedOrdersLoading ? (
+            <p className="mt-5 rounded-2xl bg-card p-6 text-sm text-muted-foreground" role="status">
+              Loading order history…
+            </p>
+          ) : closedOrdersResult?.orders.length ? (
+            <ul className="mt-5 divide-y divide-border rounded-2xl bg-card px-4 shadow-card">
+              {closedOrdersResult.orders.map((order) => {
+                const itemCount = order.items.reduce(
+                  (quantity, item) => quantity + item.quantity,
+                  0,
+                );
+                return (
+                  <li
+                    key={order.id}
+                    className="flex flex-wrap items-center justify-between gap-4 py-4"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-display text-lg font-black">#{order.order_number}</p>
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                            order.status === "completed"
+                              ? "bg-success/10 text-success"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {order.status === "completed"
+                            ? statusLabel(order.status, order.fulfillment as Fulfillment)
+                            : "Cancelled"}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-sm font-semibold">{order.customer_name}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {new Intl.DateTimeFormat("en-US", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        }).format(new Date(order.created_at))}
+                        {" · "}
+                        {itemCount} {itemCount === 1 ? "item" : "items"}
+                      </p>
+                    </div>
+                    <p className="font-bold tabular-nums">{formatMoney(order.total_cents)}</p>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : closedOrdersResult ? (
+            <div className="mt-5 rounded-2xl bg-card p-8 text-center shadow-card">
+              <p className="font-display text-lg font-black uppercase">No matching orders</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Try another order number, date, or total range.
+              </p>
+            </div>
+          ) : null}
+
+          {closedOrdersResult && closedOrdersResult.totalCount > closedOrdersResult.pageSize ? (
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">
+                Page {closedOrdersResult.page} of{" "}
+                {Math.ceil(closedOrdersResult.totalCount / closedOrdersResult.pageSize)}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setClosedPage((page) => page - 1)}
+                  disabled={closedOrdersLoading || closedOrdersResult.page <= 1}
+                  aria-label="Previous page of closed orders"
+                >
+                  <ChevronLeft />
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setClosedPage((page) => page + 1)}
+                  disabled={
+                    closedOrdersLoading ||
+                    closedOrdersResult.page >=
+                      Math.ceil(closedOrdersResult.totalCount / closedOrdersResult.pageSize)
+                  }
+                  aria-label="Next page of closed orders"
+                >
+                  Next
+                  <ChevronRight />
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </section>
       </section>
     </div>
   );
