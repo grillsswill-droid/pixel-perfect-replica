@@ -17,4 +17,5 @@
 - [x] Unit tests for cart, pricing/promos, order status, and route matching
 - [x] Unique branded photos for every combo, kids' meal, dessert and loaded fries
 - [ ] Final premium polish pass (home, menu, cart, checkout, tracking, receipts, admin, kitchen, mobile audit)
+- [x] Make mobile ordering easier: swipeable menu navigation, comfortable item options, larger bag controls, streamlined checkout
 - [ ] Connect the menu/orders database (MongoDB connection not set; blocks combos quick add + orders)

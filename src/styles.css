@@ -208,6 +208,15 @@
   }
 }
 
+.menu-scroll-row {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.menu-scroll-row::-webkit-scrollbar {
+  display: none;
+}
+
 @layer components {
   .customer-input {
     @apply w-full rounded-xl border border-input bg-card px-3.5 py-3 text-base text-foreground outline-none transition focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60;
@@ -740,6 +749,24 @@
   border-color: color-mix(in oklab, var(--charcoal) 16%, transparent);
   background: var(--card);
   box-shadow: var(--shadow-card);
+}
+
+@media (max-width: 639px) {
+  .page-intro-compact .page-intro-inner {
+    gap: 0;
+    padding-top: 2rem;
+    padding-bottom: 2rem;
+  }
+  .page-intro-compact .page-title {
+    font-size: 2.75rem;
+  }
+  .page-intro-compact .page-description {
+    margin-top: 1rem;
+    font-size: 0.9375rem;
+  }
+  .page-intro-compact .page-intro-mark {
+    display: none;
+  }
 }
 
 .footer-order {

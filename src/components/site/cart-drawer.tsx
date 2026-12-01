@@ -36,9 +36,9 @@ export function CartDrawer() {
     <Sheet open={cart.isOpen} onOpenChange={cart.setOpen}>
       <SheetContent
         side="right"
-        className="flex w-full flex-col gap-0 border-l-0 bg-background p-0 sm:max-w-md"
+        className="flex h-dvh w-full max-w-full min-w-0 flex-col gap-0 border-l-0 bg-background p-0 sm:max-w-md"
       >
-        <SheetHeader className="border-b px-6 py-5 text-left">
+        <SheetHeader className="border-b px-4 py-4 pr-16 text-left sm:px-6 sm:py-5">
           <SheetTitle className="font-display text-2xl font-black uppercase">Your Bag</SheetTitle>
           <SheetDescription>
             {cart.count === 0
@@ -47,7 +47,7 @@ export function CartDrawer() {
           </SheetDescription>
         </SheetHeader>
 
-        <div className="px-6 pt-4">
+        <div className="px-4 pt-4 sm:px-6">
           {hasLocations ? (
             <div
               className="grid grid-cols-2 gap-1 rounded-full bg-muted p-1"
@@ -61,7 +61,7 @@ export function CartDrawer() {
                   aria-checked={cart.fulfillment === f}
                   onClick={() => cart.setFulfillment(f)}
                   className={cn(
-                    "relative flex items-center justify-center gap-2 rounded-full py-2 text-sm font-bold capitalize transition",
+                    "relative flex min-h-12 touch-manipulation items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-bold capitalize transition",
                     cart.fulfillment === f ? "text-primary-foreground" : "text-charcoal/70",
                   )}
                 >
@@ -101,7 +101,7 @@ export function CartDrawer() {
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 [-webkit-overflow-scrolling:touch] sm:px-6">
           {cart.lines.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
               <div className="grid h-20 w-20 place-items-center rounded-full bg-muted">
@@ -141,7 +141,7 @@ export function CartDrawer() {
                         width={80}
                         height={80}
                         loading="lazy"
-                        className="h-20 w-20 rounded-xl object-cover"
+                        className="h-16 w-16 shrink-0 rounded-xl object-cover sm:h-20 sm:w-20"
                       />
                     ) : null}
                     <div className="min-w-0 flex-1">
@@ -178,7 +178,7 @@ export function CartDrawer() {
                         <button
                           type="button"
                           onClick={() => cart.removeLine(line.key)}
-                          className="rounded-full p-2 text-muted-foreground transition hover:bg-muted hover:text-destructive"
+                          className="grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-destructive"
                           aria-label={`Remove ${line.name}`}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -193,7 +193,7 @@ export function CartDrawer() {
         </div>
 
         {cart.lines.length > 0 && (
-          <div className="border-t bg-card px-6 py-5">
+          <div className="shrink-0 border-t bg-card px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">Subtotal</span>
               <span className="font-display text-xl font-black tabular-nums">

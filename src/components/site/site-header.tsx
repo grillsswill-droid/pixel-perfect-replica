@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useCart } from "@/hooks/use-cart";
 import { useStorefrontLocations } from "@/hooks/use-storefront-locations";
 import { getCheckoutConfiguration } from "@/lib/admin.functions";
+import { formatMoney } from "@/lib/pricing";
 import { DEFAULT_TICKER_MESSAGES } from "@/lib/site-content";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
@@ -24,7 +25,7 @@ const NAV = [
 ] as const;
 
 export function SiteHeader() {
-  const { count, setOpen } = useCart();
+  const { count, subtotalCents, isOpen, setOpen } = useCart();
   const { hasLocations } = useStorefrontLocations();
   const nav = NAV.filter((item) => item.to !== "/locations" || hasLocations);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -276,6 +277,32 @@ export function SiteHeader() {
           </div>
         </nav>
       </div>
+
+      <AnimatePresence>
+        {count > 0 && !isOpen && pathname !== "/checkout" ? (
+          <motion.div
+            initial={{ y: 80, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 80, opacity: 0 }}
+            className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 sm:hidden"
+          >
+            <Button
+              type="button"
+              variant="hero"
+              size="xl"
+              className="w-full justify-between px-5 shadow-lift"
+              onClick={() => setOpen(true)}
+              aria-label={`View bag with ${count} item${count === 1 ? "" : "s"}, subtotal ${formatMoney(subtotalCents)}`}
+            >
+              <span className="flex items-center gap-2">
+                <ShoppingBag className="h-5 w-5" />
+                View bag · {count}
+              </span>
+              <span className="tabular-nums">{formatMoney(subtotalCents)}</span>
+            </Button>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </header>
   );
 }

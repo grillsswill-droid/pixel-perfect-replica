@@ -98,6 +98,7 @@ function CheckoutPage() {
   });
   const requestId = useRef<string | null>(null);
   const serverErrorRef = useRef<HTMLParagraphElement | null>(null);
+  const checkoutRef = useRef<HTMLDivElement | null>(null);
 
   const [step, setStep] = useState(0);
   const [address, setAddress] = useState<DeliveryAddress>(EMPTY_ADDRESS);
@@ -336,32 +337,46 @@ function CheckoutPage() {
     }
   }
 
+  function goToStep(nextStep: number) {
+    setStep(nextStep);
+    window.requestAnimationFrame(() => {
+      checkoutRef.current?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
+      });
+    });
+  }
+
   return (
-    <div className="mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6">
+    <div ref={checkoutRef} className="mx-auto max-w-7xl scroll-mt-28 px-4 pt-5 pb-24 sm:px-6 sm:pt-8">
       <Link
         to="/menu"
         className="inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-charcoal"
       >
         <ArrowLeft className="h-4 w-4" /> Keep shopping
       </Link>
-      <h1 className="mt-3 text-4xl font-black uppercase sm:text-5xl">Checkout</h1>
+      <h1 className="mt-3 text-3xl font-black uppercase sm:text-5xl">Checkout</h1>
+      <div className="mt-4 flex items-center justify-between rounded-2xl bg-card px-4 py-3 text-sm lg:hidden">
+        <span className="font-semibold text-muted-foreground">Your bag · {cart.count} item{cart.count === 1 ? "" : "s"}</span>
+        <span className="font-display font-black tabular-nums">{formatMoney(cart.subtotalCents)}</span>
+      </div>
 
-      <ol className="mt-6 flex items-center gap-2" aria-label="Checkout steps">
+      <ol className="mt-4 flex items-center gap-1 sm:mt-6 sm:gap-2" aria-label="Checkout steps">
         {STEPS.map((s, i) => (
           <li key={s} className="flex flex-1 items-center gap-2">
             <button
               type="button"
               disabled={i > step}
-              onClick={() => setStep(i)}
+              onClick={() => goToStep(i)}
               aria-current={i === step ? "step" : undefined}
               className={cn(
-                "flex items-center gap-2 text-sm font-bold uppercase transition",
+                "flex min-h-11 items-center gap-1.5 text-xs font-bold uppercase transition sm:gap-2 sm:text-sm",
                 i <= step ? "text-charcoal" : "text-muted-foreground",
               )}
             >
               <span
                 className={cn(
-                  "grid h-8 w-8 place-items-center rounded-full font-display text-sm font-black transition",
+                  "grid h-8 w-8 shrink-0 place-items-center rounded-full font-display text-sm font-black transition",
                   i < step
                     ? "bg-success text-primary-foreground"
                     : i === step
@@ -469,7 +484,7 @@ function CheckoutPage() {
                   ) : null}
                   <NextButton
                     disabled={locationsPending || (hasLocations && !cart.storeId)}
-                    onClick={() => setStep(1)}
+                    onClick={() => goToStep(1)}
                   >
                     Continue
                   </NextButton>
@@ -598,7 +613,7 @@ function CheckoutPage() {
                       )}
                     </div>
                   )}
-                  <NextButton onClick={() => validateDetails() && setStep(2)}>
+                  <NextButton onClick={() => validateDetails() && goToStep(2)}>
                     Continue to payment
                   </NextButton>
                 </Panel>
@@ -624,12 +639,12 @@ function CheckoutPage() {
                           }}
                           placeholder="e.g. SWILL5"
                           aria-label="Promo code"
-                          className="h-11 flex-1 rounded-xl border-2 border-input bg-background px-4 font-semibold uppercase outline-none focus:border-primary"
+                          className="h-12 min-w-0 flex-1 rounded-xl border-2 border-input bg-background px-4 text-base font-semibold uppercase outline-none focus:border-primary"
                         />
                         <Button
                           type="button"
                           variant="charcoal"
-                          className="h-11"
+                          className="h-12 shrink-0"
                           onClick={() =>
                             setPromoCode(promoInput.trim() ? promoInput.trim().toUpperCase() : null)
                           }
@@ -678,7 +693,7 @@ function CheckoutPage() {
                             value={Math.min(points, maxRedeem)}
                             onChange={(e) => setPoints(Number(e.target.value))}
                             aria-label="Points to redeem"
-                            className="flex-1 accent-primary"
+                            className="h-11 min-w-0 flex-1 accent-primary"
                           />
                           <span className="w-28 text-right text-sm font-bold tabular-nums">
                             {Math.min(points, maxRedeem)} pts ·{" "}
@@ -760,7 +775,7 @@ function CheckoutPage() {
           </AnimatePresence>
         </div>
 
-        <aside className="h-fit rounded-3xl bg-card p-6 shadow-card lg:sticky lg:top-28">
+        <aside className="h-fit rounded-3xl bg-card p-4 shadow-card sm:p-6 lg:sticky lg:top-28">
           <h2 className="font-display text-lg font-black uppercase">Your order</h2>
           <ul className="mt-4 space-y-3">
             {cart.lines.map((l) => (

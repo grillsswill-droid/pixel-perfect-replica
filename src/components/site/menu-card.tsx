@@ -25,7 +25,7 @@ export function MenuCard({
         !item.is_available && "opacity-70",
       )}
     >
-      <div className="relative aspect-square overflow-hidden bg-muted">
+      <div className="relative aspect-[4/3] overflow-hidden bg-muted sm:aspect-square">
         {imageSrc ? (
           <img
             src={imageSrc}
@@ -49,23 +49,23 @@ export function MenuCard({
           </span>
         )}
       </div>
-      <div className="flex flex-1 flex-col p-5">
-        <h3 className="font-display text-lg leading-tight font-black uppercase">{item.name}</h3>
-        <p className="mt-1.5 line-clamp-2 flex-1 text-sm text-muted-foreground">
+      <div className="flex flex-1 flex-col p-3 sm:p-5">
+        <h3 className="font-display min-h-9 text-sm leading-tight font-black uppercase sm:min-h-0 sm:text-lg">{item.name}</h3>
+        <p className="mt-1.5 line-clamp-2 flex-1 text-xs text-muted-foreground sm:text-sm">
           {item.description}
         </p>
-        <div className="mt-4 flex items-center justify-between">
-          <div>
-            <span className="font-display text-xl font-black tabular-nums">
+        <div className="mt-3 flex items-center justify-between gap-2 sm:mt-4">
+          <div className="min-w-0">
+            <span className="font-display text-base font-black tabular-nums sm:text-xl">
               {formatMoney(item.price_cents)}
             </span>
             {item.calories > 0 ? (
-              <span className="ml-2 text-xs font-semibold text-muted-foreground">
+              <span className="ml-2 hidden text-xs font-semibold text-muted-foreground sm:inline">
                 {item.calories} cal
               </span>
             ) : null}
           </div>
-          <span className="grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground transition group-hover:rotate-90 group-hover:bg-ember">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition group-hover:rotate-90 group-hover:bg-ember">
             <Plus className="h-5 w-5" />
           </span>
         </div>
