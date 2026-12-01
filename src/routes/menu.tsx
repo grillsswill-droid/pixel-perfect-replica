@@ -80,117 +80,129 @@ function MenuPage() {
         compact
       />
       <div className="mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6">
-      <div className="sticky top-[91px] z-20 -mx-4 rounded-b-2xl bg-background/95 px-4 py-4 shadow-[0_18px_30px_-28px_var(--charcoal)] backdrop-blur-md sm:-mx-6 sm:px-6">
-        <div
-          className="flex flex-wrap gap-2 pb-1"
-          role="tablist"
-          aria-label="Menu categories"
-        >
-          <CategoryTab active={!cat} onClick={() => navigate({ search: {} })} label="Everything" />
-          {displayCategories.map((c) => (
-            <CategoryTab
-              key={c.id}
-              active={cat === c.id}
-              onClick={() => navigate({ search: { cat: c.id } })}
-              label={c.short}
-            />
-          ))}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <div className="relative min-w-56 flex-1 sm:max-w-xs">
-            <Search className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search the menu"
-              aria-label="Search the menu"
-              className="h-11 w-full rounded-xl border border-input bg-card pr-11 pl-10 text-base outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                className="absolute top-1/2 right-1 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-charcoal"
-                aria-label="Clear search"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-          {FILTERS.map((f) => {
-            const on = tags.includes(f);
-            return (
-              <button
-                key={f}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setTags((t) => (on ? t.filter((x) => x !== f) : [...t, f]))}
-                className={cn(
-                  "min-h-11 rounded-full border px-4 text-sm font-semibold transition active:scale-95",
-                  on
-                    ? "border-charcoal bg-charcoal text-cream"
-                    : "border-input bg-card hover:border-charcoal",
-                )}
-              >
-                {f}
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-3 text-sm font-semibold text-muted-foreground" role="status" aria-live="polite">
-          {filtered.length} item{filtered.length === 1 ? "" : "s"} match your filters
-        </p>
-      </div>
-
-      {groups.length === 0 ? (
-        <div className="mt-16 text-center">
-          <p className="font-display text-2xl font-black uppercase">Nothing matches that</p>
-          <p className="mt-2 text-muted-foreground">Try a different search or clear the filters.</p>
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              setTags([]);
-              navigate({ search: {} });
-            }}
-            className="mt-4 text-sm font-bold text-primary hover:underline"
+        <div className="sticky top-[91px] z-20 -mx-4 rounded-b-2xl bg-background/95 px-4 py-2 shadow-[0_18px_30px_-28px_var(--charcoal)] backdrop-blur-md sm:-mx-6 sm:px-6">
+          <div
+            className="flex flex-nowrap gap-1 overflow-x-auto pb-2"
+            role="tablist"
+            aria-label="Menu categories"
           >
-            Clear everything
-          </button>
-        </div>
-      ) : (
-        groups.map((g) => (
-          <section key={g.id} className="mt-12" aria-labelledby={`cat-${g.id}`}>
-            <div className="flex items-baseline justify-between gap-4 border-b-2 border-charcoal pb-3">
-              <h2 id={`cat-${g.id}`} className="text-3xl font-black uppercase">
-                {g.label}
-              </h2>
-              <p className="hidden text-sm text-muted-foreground sm:block">{g.blurb}</p>
+            <CategoryTab
+              active={!cat}
+              onClick={() => navigate({ search: {} })}
+              label="Everything"
+            />
+            {displayCategories.map((c) => (
+              <CategoryTab
+                key={c.id}
+                active={cat === c.id}
+                onClick={() => navigate({ search: { cat: c.id } })}
+                label={c.short}
+              />
+            ))}
+          </div>
+          <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:max-w-xs sm:flex-1">
+              <Search className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search the menu"
+                aria-label="Search the menu"
+                className="h-10 w-full rounded-xl border border-input bg-card pr-11 pl-10 text-base outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  className="absolute top-1/2 right-1 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-charcoal"
+                  aria-label="Clear search"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </div>
-            <motion.div
-              layout
-              className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4"
-            >
-              <AnimatePresence mode="popLayout">
-                {g.items.map((item) => (
-                  <motion.div
-                    key={item.id}
-                    layout
-                    // Menu content must be visible in the server HTML, even before hydration.
-                    initial={false}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
+            <div className="flex flex-wrap gap-2 sm:flex-1">
+              {FILTERS.map((f) => {
+                const on = tags.includes(f);
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setTags((t) => (on ? t.filter((x) => x !== f) : [...t, f]))}
+                    className={cn(
+                      "min-h-10 shrink-0 rounded-full border px-3 text-sm font-semibold transition active:scale-95",
+                      on
+                        ? "border-charcoal bg-charcoal text-cream"
+                        : "border-input bg-card hover:border-charcoal",
+                    )}
                   >
-                    <MenuCard item={item} onSelect={setSelected} />
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </motion.div>
-          </section>
-        ))
-      )}
+                    {f}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <p
+            className="mt-1 text-xs font-semibold text-muted-foreground sm:text-sm"
+            role="status"
+            aria-live="polite"
+          >
+            {filtered.length} item{filtered.length === 1 ? "" : "s"} match your filters
+          </p>
+        </div>
 
-      <ItemCustomizer item={selected} onClose={() => setSelected(null)} />
+        {groups.length === 0 ? (
+          <div className="mt-16 text-center">
+            <p className="font-display text-2xl font-black uppercase">Nothing matches that</p>
+            <p className="mt-2 text-muted-foreground">
+              Try a different search or clear the filters.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setTags([]);
+                navigate({ search: {} });
+              }}
+              className="mt-4 text-sm font-bold text-primary hover:underline"
+            >
+              Clear everything
+            </button>
+          </div>
+        ) : (
+          groups.map((g) => (
+            <section key={g.id} className="mt-12" aria-labelledby={`cat-${g.id}`}>
+              <div className="flex items-baseline justify-between gap-4 border-b-2 border-charcoal pb-3">
+                <h2 id={`cat-${g.id}`} className="text-3xl font-black uppercase">
+                  {g.label}
+                </h2>
+                <p className="hidden text-sm text-muted-foreground sm:block">{g.blurb}</p>
+              </div>
+              <motion.div
+                layout
+                className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4"
+              >
+                <AnimatePresence mode="popLayout">
+                  {g.items.map((item) => (
+                    <motion.div
+                      key={item.id}
+                      layout
+                      // Menu content must be visible in the server HTML, even before hydration.
+                      initial={false}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                    >
+                      <MenuCard item={item} onSelect={setSelected} />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </motion.div>
+            </section>
+          ))
+        )}
+
+        <ItemCustomizer item={selected} onClose={() => setSelected(null)} />
       </div>
     </>
   );
@@ -212,7 +224,7 @@ function CategoryTab({
       aria-selected={active}
       onClick={onClick}
       className={cn(
-        "relative shrink-0 rounded-full px-5 py-2.5 font-display text-sm font-black uppercase transition",
+        "relative shrink-0 rounded-full px-4 py-2 font-display text-sm font-black uppercase transition",
         active ? "text-primary-foreground" : "text-charcoal/70 hover:text-charcoal",
       )}
     >
