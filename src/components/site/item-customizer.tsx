@@ -22,7 +22,7 @@ import { QuantityStepper } from "./quantity-stepper";
 export function ItemCustomizer({ item, onClose }: { item: MenuItem | null; onClose: () => void }) {
   return (
     <Dialog open={!!item} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="top-auto bottom-0 max-h-[94dvh] w-full max-w-full translate-y-0 gap-0 overflow-hidden rounded-t-3xl border-0 bg-background p-0 sm:top-[50%] sm:bottom-auto sm:max-h-[92vh] sm:max-w-2xl sm:translate-y-[-50%] sm:rounded-3xl">
+      <DialogContent className="top-auto bottom-0 max-h-[100dvh] w-full max-w-[100vw] min-w-0 translate-y-0 gap-0 overflow-hidden rounded-t-3xl border-0 bg-background p-0 sm:top-[50%] sm:bottom-auto sm:max-h-[92vh] sm:max-w-2xl sm:translate-y-[-50%] sm:rounded-3xl">
         {item && <CustomizerBody key={item.id} item={item} onDone={onClose} />}
       </DialogContent>
     </Dialog>
@@ -113,9 +113,9 @@ function CustomizerBody({ item, onDone }: { item: MenuItem; onDone: () => void }
   }
 
   return (
-    <div className="flex max-h-[94dvh] flex-col sm:max-h-[92vh]">
-      <div className="overflow-y-auto">
-        <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
+    <div className="flex max-h-[100dvh] min-w-0 flex-col sm:max-h-[92vh]">
+      <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
+        <div className="relative aspect-[16/7] w-full overflow-hidden bg-muted sm:aspect-[16/10]">
           {imageSrc ? (
             <motion.img
               initial={{ scale: 1.08 }}
@@ -139,12 +139,12 @@ function CustomizerBody({ item, onDone }: { item: MenuItem; onDone: () => void }
             ))}
           </div>
         </div>
-        <div className="space-y-6 p-5 sm:p-6">
-          <div>
-            <DialogTitle className="font-display text-3xl font-black uppercase">
+        <div className="min-w-0 space-y-5 p-4 pb-6 sm:space-y-6 sm:p-6">
+          <div className="min-w-0">
+            <DialogTitle className="font-display pr-1 text-2xl font-black uppercase sm:text-3xl">
               {item.name}
             </DialogTitle>
-            <DialogDescription className="mt-2 text-base text-charcoal/75">
+            <DialogDescription className="mt-2 text-sm text-charcoal/75 sm:text-base">
               {item.description}
             </DialogDescription>
             <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
@@ -173,12 +173,12 @@ function CustomizerBody({ item, onDone }: { item: MenuItem; onDone: () => void }
           ) : null}
 
           {item.options.map((g) => (
-            <fieldset key={g.id}>
-              <legend className="flex w-full items-center justify-between">
+            <fieldset key={g.id} className="min-w-0">
+              <legend className="flex w-full items-baseline justify-between gap-3">
                 <span className="font-display text-sm font-black tracking-wider uppercase">
                   {g.label}
                 </span>
-                <span className="text-xs font-semibold text-muted-foreground">
+                <span className="shrink-0 text-xs font-semibold text-muted-foreground">
                   {g.required ? "Required" : g.type === "multi" ? "Pick any" : "Optional"}
                 </span>
               </legend>
@@ -194,13 +194,13 @@ function CustomizerBody({ item, onDone }: { item: MenuItem; onDone: () => void }
                       disabled={unavailable}
                       aria-pressed={on}
                       className={cn(
-                        "flex items-center justify-between gap-3 rounded-2xl border-2 bg-card px-4 py-3 text-left text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
+                        "flex min-h-14 min-w-0 touch-manipulation items-center justify-between gap-3 rounded-2xl border-2 bg-card px-4 py-3 text-left text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
                         on
                           ? "border-primary shadow-chunky"
                           : "border-transparent hover:border-border",
                       )}
                     >
-                      <span className="flex items-center gap-2.5">
+                      <span className="flex min-w-0 items-center gap-2.5">
                         <span
                           className={cn(
                             "grid h-5 w-5 shrink-0 place-items-center border-2 transition",
@@ -247,7 +247,7 @@ function CustomizerBody({ item, onDone }: { item: MenuItem; onDone: () => void }
                       }
                       aria-pressed={off}
                       className={cn(
-                        "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold transition active:scale-95",
+                        "flex min-h-11 touch-manipulation items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition active:scale-95",
                         off
                           ? "bg-muted text-muted-foreground line-through"
                           : "bg-card text-charcoal shadow-card",
@@ -274,18 +274,18 @@ function CustomizerBody({ item, onDone }: { item: MenuItem; onDone: () => void }
               value={note}
               onChange={(e) => setNote(e.target.value.slice(0, 140))}
               placeholder="e.g. Extra crispy, cut in half"
-              className="mt-2 h-11 w-full rounded-xl border-2 border-input bg-card px-4 text-sm outline-none focus:border-primary"
+              className="mt-2 h-12 w-full rounded-xl border-2 border-input bg-card px-4 text-base outline-none focus:border-primary"
             />
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-3 border-t bg-card p-4 sm:px-6">
+      <div className="flex shrink-0 items-center gap-2 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:gap-3 sm:px-6">
         <QuantityStepper value={qty} onChange={setQty} />
         <Button
           variant="hero"
           size="xl"
-          className="flex-1"
+          className="min-w-0 flex-1 px-3 text-[13px] sm:px-9 sm:text-base"
           onClick={() => void add()}
           disabled={!item.is_available || added || adding}
           loading={adding}

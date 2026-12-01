@@ -79,68 +79,71 @@ function MenuPage() {
         description="Browse the whole Grill & Swill line-up, search by ingredient, or jump straight to the kind of meal you want."
         compact
       />
-      <div className="mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6">
-      <div className="sticky top-[91px] z-20 -mx-4 rounded-b-2xl bg-background/95 px-4 py-4 shadow-[0_18px_30px_-28px_var(--charcoal)] backdrop-blur-md sm:-mx-6 sm:px-6">
-        <div
-          className="flex flex-wrap gap-2 pb-1"
-          role="tablist"
-          aria-label="Menu categories"
-        >
-          <CategoryTab active={!cat} onClick={() => navigate({ search: {} })} label="Everything" />
-          {displayCategories.map((c) => (
-            <CategoryTab
-              key={c.id}
-              active={cat === c.id}
-              onClick={() => navigate({ search: { cat: c.id } })}
-              label={c.short}
-            />
-          ))}
+      <div className="mx-auto max-w-7xl px-4 pt-5 pb-32 sm:px-6 sm:pt-8 sm:pb-24">
+        <div className="sticky top-[88px] z-20 -mx-4 bg-background/95 px-4 py-3 shadow-[0_18px_30px_-28px_var(--charcoal)] backdrop-blur-md sm:-mx-6 sm:px-6">
+          <div
+            className="menu-scroll-row flex snap-x gap-2 overflow-x-auto pb-1"
+            role="tablist"
+            aria-label="Menu categories. Swipe sideways to see more."
+          >
+            <CategoryTab active={!cat} onClick={() => navigate({ search: {} })} label="Everything" />
+            {displayCategories.map((c) => (
+              <CategoryTab
+                key={c.id}
+                active={cat === c.id}
+                onClick={() => navigate({ search: { cat: c.id } })}
+                label={c.short}
+              />
+            ))}
+          </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <div className="relative min-w-56 flex-1 sm:max-w-xs">
+
+        <div className="pt-5">
+          <div className="relative w-full sm:max-w-xs">
             <Search className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search the menu"
               aria-label="Search the menu"
-              className="h-11 w-full rounded-xl border border-input bg-card pr-11 pl-10 text-base outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+              className="h-12 w-full rounded-xl border border-input bg-card pr-12 pl-10 text-base outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery("")}
-                className="absolute top-1/2 right-1 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-charcoal"
+                className="absolute top-1/2 right-1 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-charcoal"
                 aria-label="Clear search"
               >
                 <X className="h-4 w-4" />
               </button>
             )}
           </div>
-          {FILTERS.map((f) => {
-            const on = tags.includes(f);
-            return (
-              <button
-                key={f}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setTags((t) => (on ? t.filter((x) => x !== f) : [...t, f]))}
-                className={cn(
-                  "min-h-11 rounded-full border px-4 text-sm font-semibold transition active:scale-95",
-                  on
-                    ? "border-charcoal bg-charcoal text-cream"
-                    : "border-input bg-card hover:border-charcoal",
-                )}
-              >
-                {f}
-              </button>
-            );
-          })}
+          <div className="menu-scroll-row mt-3 flex gap-2 overflow-x-auto pb-1" aria-label="Dietary and menu filters">
+            {FILTERS.map((f) => {
+              const on = tags.includes(f);
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setTags((t) => (on ? t.filter((x) => x !== f) : [...t, f]))}
+                  className={cn(
+                    "min-h-11 shrink-0 rounded-full border px-4 text-sm font-semibold transition active:scale-95",
+                    on
+                      ? "border-charcoal bg-charcoal text-cream"
+                      : "border-input bg-card hover:border-charcoal",
+                  )}
+                >
+                  {f}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-sm font-semibold text-muted-foreground" role="status" aria-live="polite">
+            {filtered.length} item{filtered.length === 1 ? "" : "s"} match your filters
+          </p>
         </div>
-        <p className="mt-3 text-sm font-semibold text-muted-foreground" role="status" aria-live="polite">
-          {filtered.length} item{filtered.length === 1 ? "" : "s"} match your filters
-        </p>
-      </div>
 
       {groups.length === 0 ? (
         <div className="mt-16 text-center">
@@ -160,16 +163,16 @@ function MenuPage() {
         </div>
       ) : (
         groups.map((g) => (
-          <section key={g.id} className="mt-12" aria-labelledby={`cat-${g.id}`}>
+          <section key={g.id} className="mt-8 sm:mt-12" aria-labelledby={`cat-${g.id}`}>
             <div className="flex items-baseline justify-between gap-4 border-b-2 border-charcoal pb-3">
-              <h2 id={`cat-${g.id}`} className="text-3xl font-black uppercase">
+              <h2 id={`cat-${g.id}`} className="text-2xl font-black uppercase sm:text-3xl">
                 {g.label}
               </h2>
               <p className="hidden text-sm text-muted-foreground sm:block">{g.blurb}</p>
             </div>
             <motion.div
               layout
-              className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4"
+              className="mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-5 lg:grid-cols-4"
             >
               <AnimatePresence mode="popLayout">
                 {g.items.map((item) => (
@@ -212,7 +215,7 @@ function CategoryTab({
       aria-selected={active}
       onClick={onClick}
       className={cn(
-        "relative shrink-0 rounded-full px-5 py-2.5 font-display text-sm font-black uppercase transition",
+        "relative min-h-11 shrink-0 snap-start rounded-full px-5 py-2.5 font-display text-sm font-black uppercase transition",
         active ? "text-primary-foreground" : "text-charcoal/70 hover:text-charcoal",
       )}
     >
