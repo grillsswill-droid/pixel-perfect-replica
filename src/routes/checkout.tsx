@@ -2,13 +2,16 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  AlertCircle,
   ArrowLeft,
   Bike,
   Check,
+  ChevronRight,
   CreditCard,
   Gift,
   Lock,
   MapPin,
+  Pencil,
   ShoppingBag,
   Store as StoreIcon,
   Tag,
@@ -74,6 +77,113 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[\d\s()+.-]{10,20}$/;
 const STEPS = ["Where", "Details", "Pay"] as const;
 
+type CheckoutIssue = {
+  id: string;
+  label: string;
+  message: string;
+  step: 0 | 1;
+  targetId: string;
+};
+
+const ADDRESS_FIELD_LABELS: Record<keyof DeliveryAddress, string> = {
+  name: "Full name",
+  street: "Street address",
+  unit: "Apartment or unit",
+  city: "City",
+  state: "State",
+  zip: "ZIP code",
+  phone: "Phone number",
+  instructions: "Delivery notes",
+};
+
+const ADDRESS_ERROR_MESSAGES: Record<keyof DeliveryAddress, string> = {
+  name: "Enter the recipient's full name (2–80 characters).",
+  street: "Enter a street address with a building number (4–120 characters).",
+  unit: "Keep the apartment or unit to 40 characters or fewer.",
+  city: "Enter a city name (2–60 characters).",
+  state: "Use the 2-letter state code, for example TX.",
+  zip: "Enter a 5-digit ZIP code, or use the 9-digit format.",
+  phone: "Enter a valid phone number, for example +1 512 555 0100.",
+  instructions: "Keep delivery notes to 200 characters or fewer.",
+};
+
+function paymentIssueFromServerMessage(message: string): CheckoutIssue | null {
+  const normalized = message.toLowerCase();
+  if (normalized.includes("email")) {
+    return {
+      id: "email",
+      label: "Email address",
+      message: "Enter a complete email address, like name@example.com.",
+      step: 1,
+      targetId: "checkout-email",
+    };
+  }
+  if (normalized.includes("phone")) {
+    return {
+      id: "phone",
+      label: "Phone number",
+      message: ADDRESS_ERROR_MESSAGES.phone,
+      step: 1,
+      targetId: "checkout-phone",
+    };
+  }
+  if (normalized.includes("name")) {
+    return {
+      id: "name",
+      label: "Name",
+      message: "Enter the name for this order (2–80 characters).",
+      step: 1,
+      targetId: "checkout-name",
+    };
+  }
+  if (normalized.includes("zip") || normalized.includes("postal")) {
+    return {
+      id: "zip",
+      label: "ZIP code",
+      message: ADDRESS_ERROR_MESSAGES.zip,
+      step: 1,
+      targetId: "checkout-zip",
+    };
+  }
+  if (normalized.includes("state")) {
+    return {
+      id: "state",
+      label: "State",
+      message: ADDRESS_ERROR_MESSAGES.state,
+      step: 1,
+      targetId: "checkout-state",
+    };
+  }
+  if (normalized.includes("city")) {
+    return {
+      id: "city",
+      label: "City",
+      message: ADDRESS_ERROR_MESSAGES.city,
+      step: 1,
+      targetId: "checkout-city",
+    };
+  }
+  if (normalized.includes("address") || normalized.includes("street")) {
+    return {
+      id: "street",
+      label: "Street address",
+      message: ADDRESS_ERROR_MESSAGES.street,
+      step: 1,
+      targetId: "checkout-street",
+    };
+  }
+  if (normalized.includes("pickup location") || normalized.includes("store")) {
+    return {
+      id: "store",
+      label: "Restaurant",
+      message: "Choose the restaurant you want to collect from.",
+      step: 0,
+      targetId: "checkout-pickup",
+    };
+  }
+  return null;
+}
+
 const EMPTY_ADDRESS: DeliveryAddress = {
   name: "",
   street: "",
@@ -98,6 +208,7 @@ function CheckoutPage() {
   });
   const requestId = useRef<string | null>(null);
   const serverErrorRef = useRef<HTMLParagraphElement | null>(null);
+  const paymentIssuesRef = useRef<HTMLDivElement | null>(null);
   const checkoutRef = useRef<HTMLDivElement | null>(null);
 
   const [step, setStep] = useState(0);
@@ -115,6 +226,7 @@ function CheckoutPage() {
   const [promoCode, setPromoCode] = useState<string | null>(null);
   const [points, setPoints] = useState(0);
   const [placing, setPlacing] = useState(false);
+  const [paymentIssues, setPaymentIssues] = useState<CheckoutIssue[]>([]);
   const [serverError, setServerError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -158,6 +270,10 @@ function CheckoutPage() {
   useEffect(() => {
     if (serverError) serverErrorRef.current?.focus();
   }, [serverError]);
+
+  useEffect(() => {
+    if (paymentIssues.length > 0) paymentIssuesRef.current?.focus();
+  }, [paymentIssues]);
 
   const availablePoints = rewards?.points ?? 0;
   const pricedLines = useMemo(
@@ -230,34 +346,81 @@ function CheckoutPage() {
     : 0;
   const maxRedeem = maxPoints - (maxPoints % REDEEM_STEP);
 
-  function validateDetails(): boolean {
+  function validateDetails(): CheckoutIssue[] {
+    const issues: CheckoutIssue[] = [];
     const normalizedEmail = email.trim().toLowerCase();
     const validEmail = EMAIL_PATTERN.test(normalizedEmail) && normalizedEmail.length <= 254;
-    setEmailError(validEmail ? undefined : "Enter a valid email address");
+    const emailMessage = normalizedEmail
+      ? "Enter a complete email address, like name@example.com."
+      : "Enter your email address so Flutterwave can send your receipt.";
+    setEmailError(validEmail ? undefined : emailMessage);
+    if (!validEmail) {
+      issues.push({
+        id: "email",
+        label: "Email address",
+        message: emailMessage,
+        step: 1,
+        targetId: "checkout-email",
+      });
+    }
 
     if (cart.fulfillment === "pickup") {
-      const validName = pickupName.trim().length >= 2;
+      const validName = pickupName.trim().length >= 2 && pickupName.trim().length <= 80;
       const validPhone = PHONE_PATTERN.test(pickupPhone.trim());
-      setPickupError(validName ? undefined : "Add a name for pickup");
-      setPickupPhoneError(validPhone ? undefined : "Enter a valid phone number");
-      if (!validName || !validPhone || !validEmail) return false;
+      const nameMessage = pickupName.trim()
+        ? "Enter the pickup name using 2–80 characters."
+        : "Enter the name we should call at the counter.";
+      const phoneMessage = pickupPhone.trim()
+        ? ADDRESS_ERROR_MESSAGES.phone
+        : "Enter a phone number so the restaurant can reach you.";
+      setPickupError(validName ? undefined : nameMessage);
+      setPickupPhoneError(validPhone ? undefined : phoneMessage);
+      if (!validName) {
+        issues.push({
+          id: "name",
+          label: "Pickup name",
+          message: nameMessage,
+          step: 1,
+          targetId: "checkout-name",
+        });
+      }
+      if (!validPhone) {
+        issues.push({
+          id: "phone",
+          label: "Phone number",
+          message: phoneMessage,
+          step: 1,
+          targetId: "checkout-phone",
+        });
+      }
+      if (issues.length > 0) return issues;
       setEmail(normalizedEmail);
       window.localStorage.setItem(
         CONTACT_KEY,
         JSON.stringify({ email: normalizedEmail, phone: pickupPhone.trim() }),
       );
-      return true;
+      return [];
     }
+
     const res = deliveryAddressSchema.safeParse(address);
+    const nextAddressErrors: Partial<Record<keyof DeliveryAddress, string>> = {};
     if (!res.success) {
-      const errs: Partial<Record<keyof DeliveryAddress, string>> = {};
-      for (const issue of res.error.issues)
-        errs[issue.path[0] as keyof DeliveryAddress] ??= issue.message;
-      setAddressErrors(errs);
-      return false;
+      for (const error of res.error.issues) {
+        const key = error.path[0] as keyof DeliveryAddress;
+        if (nextAddressErrors[key]) continue;
+        const message = ADDRESS_ERROR_MESSAGES[key] ?? error.message;
+        nextAddressErrors[key] = message;
+        issues.push({
+          id: key,
+          label: ADDRESS_FIELD_LABELS[key] ?? "Order details",
+          message,
+          step: 1,
+          targetId: `checkout-${key}`,
+        });
+      }
     }
-    if (!validEmail) return false;
-    setAddressErrors({});
+    setAddressErrors(nextAddressErrors);
+    if (issues.length > 0 || !res.success) return issues;
     setAddress(res.data);
     setEmail(normalizedEmail);
     window.localStorage.setItem(ADDRESS_KEY, JSON.stringify(res.data));
@@ -265,19 +428,54 @@ function CheckoutPage() {
       CONTACT_KEY,
       JSON.stringify({ email: normalizedEmail, phone: res.data.phone }),
     );
-    return true;
+    return [];
+  }
+
+  function clearPaymentIssue(targetId: string) {
+    setPaymentIssues((current) => current.filter((issue) => issue.targetId !== targetId));
+  }
+
+  function clearAddressError(key: keyof DeliveryAddress) {
+    setAddressErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    clearPaymentIssue(`checkout-${key}`);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (
-      !validateDetails() ||
-      !guestId ||
-      !totals ||
-      locationsPending ||
-      (hasLocations && !cart.storeId)
-    )
+    setServerError(null);
+    const issues = validateDetails();
+    if (hasLocations && !cart.storeId) {
+      issues.unshift({
+        id: "store",
+        label: "Restaurant",
+        message: cart.fulfillment === "pickup"
+          ? "Choose the restaurant you want to collect from."
+          : "Choose the restaurant that should prepare your delivery.",
+        step: 0,
+        targetId: cart.fulfillment === "pickup" ? "checkout-pickup" : "checkout-delivery",
+      });
+    }
+    setPaymentIssues(issues);
+    if (issues.length > 0) return;
+    if (!guestId) {
+      setServerError(
+        "We couldn't prepare this browser for secure checkout. Refresh the page and try again—your bag will stay saved.",
+      );
       return;
+    }
+    if (locationsPending) {
+      setServerError("We're still checking restaurant availability. Please wait a moment, then try again.");
+      return;
+    }
+    if (!totals) {
+      setServerError("We couldn't calculate your order total. Review your bag, then try again.");
+      return;
+    }
     const savedRequestId = window.sessionStorage.getItem(CHECKOUT_REQUEST_KEY);
     const checkoutRequestId =
       requestId.current ??
@@ -287,7 +485,6 @@ function CheckoutPage() {
     requestId.current = checkoutRequestId;
     window.sessionStorage.setItem(CHECKOUT_REQUEST_KEY, checkoutRequestId);
     setPlacing(true);
-    setServerError(null);
     try {
       const customerName =
         cart.fulfillment === "delivery" ? address.name.trim() : pickupName.trim();
@@ -321,11 +518,13 @@ function CheckoutPage() {
       const payload = (await response.json().catch(() => null)) as
         { ok: true; link: string } | { ok: false; error?: string } | null;
       if (!response.ok || !payload?.ok || !payload.link) {
-        setServerError(
+        const message =
           payload && "error" in payload && payload.error
             ? payload.error
-            : "We couldn't start Flutterwave checkout. Please try again.",
-        );
+            : "We couldn't start Flutterwave checkout. Your bag and details are saved—please try again.";
+        const issue = paymentIssueFromServerMessage(message);
+        if (issue) setPaymentIssues([issue]);
+        else setServerError(message);
         return;
       }
       window.location.assign(payload.link);
@@ -345,6 +544,44 @@ function CheckoutPage() {
         block: "start",
       });
     });
+  }
+
+  function focusCheckoutControl(targetId: string): boolean {
+    const control = document.getElementById(targetId);
+    if (!(control instanceof HTMLElement)) return false;
+    control.focus();
+    control.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "center",
+    });
+    return true;
+  }
+
+  function focusCheckoutControlWhenReady(targetId: string) {
+    let attempts = 0;
+    const attempt = () => {
+      if (focusCheckoutControl(targetId)) return;
+      attempts += 1;
+      if (attempts < 20) window.setTimeout(attempt, 50);
+    };
+    attempt();
+  }
+
+  function continueToPayment() {
+    const issues = validateDetails();
+    setPaymentIssues([]);
+    if (issues.length === 0) {
+      goToStep(2);
+      return;
+    }
+    window.requestAnimationFrame(() => focusCheckoutControl(issues[0]!.targetId));
+  }
+
+  function editPaymentIssue(issue: CheckoutIssue) {
+    setPaymentIssues([]);
+    setServerError(null);
+    goToStep(issue.step);
+    focusCheckoutControlWhenReady(issue.targetId);
   }
 
   return (
@@ -419,6 +656,7 @@ function CheckoutPage() {
                     ).map((f) => (
                       <button
                         key={f}
+                        id={`checkout-${f}`}
                         type="button"
                         aria-pressed={cart.fulfillment === f}
                         onClick={() => cart.setFulfillment(f)}
@@ -458,6 +696,7 @@ function CheckoutPage() {
                         {stores.map((s) => (
                           <button
                             key={s.id}
+                            id={`checkout-store-${s.id}`}
                             type="button"
                             aria-pressed={cart.storeId === s.id}
                             onClick={() => cart.setStoreId(s.id)}
@@ -506,7 +745,7 @@ function CheckoutPage() {
                         label="Full name"
                         autoComplete="name"
                         className="sm:col-span-3"
-                        {...{ address, setAddress, addressErrors }}
+                        {...{ address, setAddress, addressErrors, clearAddressError }}
                       />
                       <AddrField
                         k="phone"
@@ -514,16 +753,21 @@ function CheckoutPage() {
                         type="tel"
                         autoComplete="tel"
                         className="sm:col-span-3"
-                        {...{ address, setAddress, addressErrors }}
+                        {...{ address, setAddress, addressErrors, clearAddressError }}
                       />
                       <Field
+                        id="checkout-email"
                         label="Email"
                         type="email"
                         autoComplete="email"
                         inputMode="email"
                         className="sm:col-span-6"
                         value={email}
-                        onChange={(event) => setEmail(event.target.value)}
+                        onChange={(event) => {
+                          setEmail(event.target.value);
+                          setEmailError(undefined);
+                          clearPaymentIssue("checkout-email");
+                        }}
                         error={emailError}
                         hint="Flutterwave sends the payment receipt to this address."
                       />
@@ -532,21 +776,21 @@ function CheckoutPage() {
                         label="Street address"
                         autoComplete="address-line1"
                         className="sm:col-span-4"
-                        {...{ address, setAddress, addressErrors }}
+                        {...{ address, setAddress, addressErrors, clearAddressError }}
                       />
                       <AddrField
                         k="unit"
                         label="Apt / unit"
                         autoComplete="address-line2"
                         className="sm:col-span-2"
-                        {...{ address, setAddress, addressErrors }}
+                        {...{ address, setAddress, addressErrors, clearAddressError }}
                       />
                       <AddrField
                         k="city"
                         label="City"
                         autoComplete="address-level2"
                         className="sm:col-span-3"
-                        {...{ address, setAddress, addressErrors }}
+                        {...{ address, setAddress, addressErrors, clearAddressError }}
                       />
                       <AddrField
                         k="state"
@@ -555,7 +799,7 @@ function CheckoutPage() {
                         maxLength={2}
                         placeholder="TX"
                         className="sm:col-span-1"
-                        {...{ address, setAddress, addressErrors }}
+                        {...{ address, setAddress, addressErrors, clearAddressError }}
                       />
                       <AddrField
                         k="zip"
@@ -563,41 +807,57 @@ function CheckoutPage() {
                         autoComplete="postal-code"
                         inputMode="numeric"
                         className="sm:col-span-2"
-                        {...{ address, setAddress, addressErrors }}
+                        {...{ address, setAddress, addressErrors, clearAddressError }}
                       />
                       <AddrField
                         k="instructions"
                         label="Delivery notes (optional)"
                         placeholder="Gate code, leave at door…"
                         className="sm:col-span-6"
-                        {...{ address, setAddress, addressErrors }}
+                        {...{ address, setAddress, addressErrors, clearAddressError }}
                       />
                     </div>
                   ) : (
                     <div className="max-w-sm space-y-4">
                       <Field
+                        id="checkout-name"
                         label="Name for the order"
                         autoComplete="name"
                         value={pickupName}
-                        onChange={(e) => setPickupName(e.target.value)}
+                        onChange={(event) => {
+                          setPickupName(event.target.value);
+                          setPickupError(undefined);
+                          clearPaymentIssue("checkout-name");
+                        }}
                         error={pickupError}
                         hint="We'll call this name at the counter."
                       />
                       <Field
+                        id="checkout-phone"
                         label="Phone"
                         type="tel"
                         autoComplete="tel"
+                        inputMode="tel"
                         value={pickupPhone}
-                        onChange={(event) => setPickupPhone(event.target.value)}
+                        onChange={(event) => {
+                          setPickupPhone(event.target.value);
+                          setPickupPhoneError(undefined);
+                          clearPaymentIssue("checkout-phone");
+                        }}
                         error={pickupPhoneError}
                       />
                       <Field
+                        id="checkout-email"
                         label="Email"
                         type="email"
                         inputMode="email"
                         autoComplete="email"
                         value={email}
-                        onChange={(event) => setEmail(event.target.value)}
+                        onChange={(event) => {
+                          setEmail(event.target.value);
+                          setEmailError(undefined);
+                          clearPaymentIssue("checkout-email");
+                        }}
                         error={emailError}
                         hint="Flutterwave sends the payment receipt to this address."
                       />
@@ -613,23 +873,74 @@ function CheckoutPage() {
                       )}
                     </div>
                   )}
-                  <NextButton onClick={() => validateDetails() && goToStep(2)}>
-                    Continue to payment
-                  </NextButton>
+                  <NextButton onClick={continueToPayment}>Continue to payment</NextButton>
                 </Panel>
               )}
 
               {step === 2 && (
                 <Panel title="Payment">
-                  <form onSubmit={submit}>
-                    <div className="rounded-2xl bg-card p-5">
+                  <form onSubmit={submit} noValidate>
+                    <div className="rounded-2xl border-2 border-border bg-card p-4 sm:p-5">
+                      <div className="flex items-center justify-between gap-3">
+                        <h3 className="font-display text-sm font-black tracking-wider uppercase">
+                          Review your details
+                        </h3>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="shrink-0 text-primary"
+                          onClick={() => goToStep(1)}
+                        >
+                          <Pencil aria-hidden="true" /> Edit
+                        </Button>
+                      </div>
+                      <dl className="mt-3 space-y-3 text-sm">
+                        <div className="grid grid-cols-[4.5rem_1fr] gap-3">
+                          <dt className="font-semibold text-muted-foreground">Contact</dt>
+                          <dd className="min-w-0 break-words font-semibold">
+                            {cart.fulfillment === "delivery" ? address.name : pickupName}
+                            <br />
+                            <span className="font-normal text-muted-foreground">
+                              {cart.fulfillment === "delivery" ? address.phone : pickupPhone}
+                            </span>
+                            <br />
+                            <span className="font-normal text-muted-foreground">{email}</span>
+                          </dd>
+                        </div>
+                        <div className="grid grid-cols-[4.5rem_1fr] gap-3">
+                          <dt className="font-semibold text-muted-foreground">
+                            {cart.fulfillment === "delivery" ? "Deliver to" : "Pick up"}
+                          </dt>
+                          <dd className="min-w-0 break-words font-semibold">
+                            {cart.fulfillment === "delivery" ? (
+                              <>
+                                {address.street}{address.unit ? `, ${address.unit}` : ""}
+                                <br />
+                                <span className="font-normal text-muted-foreground">
+                                  {address.city}, {address.state} {address.zip}
+                                </span>
+                              </>
+                            ) : (
+                              store?.name ?? "Choose a pickup restaurant"
+                            )}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+
+                    <div className="mt-4 rounded-2xl bg-card p-4 sm:p-5">
                       <h3 className="flex items-center gap-2 font-display text-sm font-black tracking-wider uppercase">
                         <Tag className="h-4 w-4 text-primary" /> Promo code
                       </h3>
-                      <div className="mt-3 flex gap-2">
+                      <div className="mt-3 flex flex-col gap-2 min-[420px]:flex-row">
                         <input
+                          id="checkout-promo"
                           value={promoInput}
-                          onChange={(e) => setPromoInput(e.target.value)}
+                          onChange={(event) => {
+                            setPromoInput(event.target.value);
+                            if (promoCode) setPromoCode(null);
+                          }}
                           onKeyDown={(event) => {
                             if (event.key !== "Enter") return;
                             event.preventDefault();
@@ -639,7 +950,16 @@ function CheckoutPage() {
                           }}
                           placeholder="e.g. SWILL5"
                           aria-label="Promo code"
-                          className="h-12 min-w-0 flex-1 rounded-xl border-2 border-input bg-background px-4 text-base font-semibold uppercase outline-none focus:border-primary"
+                          aria-invalid={Boolean(promoError) || undefined}
+                          aria-describedby={promoError ? "checkout-promo-error" : undefined}
+                          autoCapitalize="characters"
+                          autoComplete="off"
+                          spellCheck={false}
+                          maxLength={20}
+                          className={cn(
+                            "h-12 min-w-0 flex-1 rounded-xl border-2 bg-background px-4 text-base font-semibold uppercase outline-none focus:border-primary",
+                            promoError ? "border-destructive" : "border-input",
+                          )}
                         />
                         <Button
                           type="button"
@@ -671,7 +991,14 @@ function CheckoutPage() {
                         </p>
                       )}
                       {promoError && (
-                        <p className="mt-2 text-sm font-semibold text-destructive">{promoError}</p>
+                        <p
+                          id="checkout-promo-error"
+                          role="alert"
+                          className="mt-2 flex items-start gap-2 text-sm font-semibold text-destructive"
+                        >
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{promoError}. Check the code or remove it to continue without it.</span>
+                        </p>
                       )}
                     </div>
 
@@ -719,25 +1046,64 @@ function CheckoutPage() {
                       </p>
                     </div>
 
+                    {paymentIssues.length > 0 && (
+                      <div
+                        ref={paymentIssuesRef}
+                        role="alert"
+                        tabIndex={-1}
+                        aria-labelledby="payment-issues-title"
+                        className="mt-4 rounded-2xl border-2 border-destructive/30 bg-destructive/10 p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <h3
+                          id="payment-issues-title"
+                          className="flex items-center gap-2 font-display text-base font-black uppercase text-destructive"
+                        >
+                          <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+                          Check your details
+                        </h3>
+                        <p className="mt-1 text-sm text-charcoal">
+                          Fix {paymentIssues.length === 1 ? "this item" : "these items"} before continuing to payment.
+                        </p>
+                        <ul className="mt-3 space-y-2">
+                          {paymentIssues.map((issue) => (
+                            <li key={issue.id}>
+                              <button
+                                type="button"
+                                onClick={() => editPaymentIssue(issue)}
+                                className="flex min-h-14 w-full touch-manipulation items-center gap-3 rounded-xl bg-card p-3 text-left shadow-card transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99]"
+                                aria-label={`Fix ${issue.label}`}
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-sm font-bold text-charcoal">{issue.label}</span>
+                                  <span className="mt-0.5 block text-xs leading-5 text-destructive">
+                                    {issue.message}
+                                  </span>
+                                </span>
+                                <ChevronRight className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
                     {serverError && (
                       <p
                         ref={serverErrorRef}
                         role="alert"
                         tabIndex={-1}
-                        className="mt-4 rounded-xl bg-destructive/10 p-4 text-sm font-semibold text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="mt-4 flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm font-semibold leading-6 text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        {serverError}
+                        <AlertCircle className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
+                        <span>{serverError}</span>
                       </p>
                     )}
                     <Button
                       type="submit"
                       variant="hero"
                       size="xl"
-                      className="mt-6 w-full"
+                      className="mt-6 h-auto min-h-14 w-full whitespace-normal px-4 py-3 leading-5"
                       loading={placing}
-                      disabled={
-                        !guestId || !totals || locationsPending || (hasLocations && !cart.storeId)
-                      }
                     >
                       <Lock className="h-4 w-4" aria-hidden="true" /> Continue to Flutterwave{" "}
                       {totals ? `· ${formatMoney(totals.totalCents)}` : ""}
@@ -901,6 +1267,7 @@ function AddrField({
   address,
   setAddress,
   addressErrors,
+  clearAddressError,
   ...props
 }: {
   k: keyof DeliveryAddress;
@@ -908,12 +1275,17 @@ function AddrField({
   address: DeliveryAddress;
   setAddress: (fn: (a: DeliveryAddress) => DeliveryAddress) => void;
   addressErrors: Partial<Record<keyof DeliveryAddress, string>>;
+  clearAddressError: (key: keyof DeliveryAddress) => void;
 } & Omit<ComponentProps<typeof Field>, "label">) {
   return (
     <Field
+      id={`checkout-${k}`}
       label={label}
       value={address[k] ?? ""}
-      onChange={(e) => setAddress((a) => ({ ...a, [k]: e.target.value }))}
+      onChange={(event) => {
+        setAddress((current) => ({ ...current, [k]: event.target.value }));
+        clearAddressError(k);
+      }}
       error={addressErrors[k]}
       {...props}
     />
