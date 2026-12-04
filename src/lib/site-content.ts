@@ -1,5 +1,5 @@
 export const DEFAULT_TICKER_MESSAGES = [
-  "Free delivery threshold shown at checkout",
+  "Free delivery on orders over $35",
   "Code SWILL5 · $5 off $35+",
   "Beef ground fresh every morning",
   "Earn 10 points per $1",
