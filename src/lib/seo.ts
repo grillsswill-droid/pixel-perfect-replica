@@ -1,6 +1,6 @@
 import type { MetaHTMLAttributes } from "react";
 
-import shareImage from "@/assets/hero-feast.jpg";
+import shareImage from "@/assets/grill-swill-cinematic-hero.webp.asset.json";
 
 export type SeoConfiguration = {
   origin: string | null;

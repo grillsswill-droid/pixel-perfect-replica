@@ -16,12 +16,11 @@ import {
   X,
 } from "lucide-react";
 import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
-import { useDeferredValue, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import heroFeast from "@/assets/hero-feast.jpg";
+import heroAsset from "@/assets/grill-swill-cinematic-hero.webp.asset.json";
 import kitchenGrill from "@/assets/kitchen-grill.jpg";
-import meltingCheeseHeaven from "@/routes/Melting Cheese Heaven.jpeg";
 import { Reveal } from "@/components/site/reveal";
 import { ItemCustomizer } from "@/components/site/item-customizer";
 import { Button } from "@/components/ui/button";

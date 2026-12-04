@@ -502,6 +502,8 @@
   height: clamp(560px, calc(100svh - 210px), 760px);
 }
 .hero-inner {
+  position: relative;
+  z-index: 1;
   height: 100%;
   padding-top: 40px;
   padding-bottom: 60px;
@@ -512,19 +514,122 @@
   font-stretch: 100%;
 }
 .hero-copy {
-  width: 52%;
+  width: 50%;
+}
+.hero-scroll-scene {
+  height: 100%;
 }
 .hero-food {
-  object-position: 64% center;
+  object-fit: contain;
+  object-position: right bottom;
+  transform-origin: 72% 62%;
+  animation: hero-ambient 20s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.hero-atmosphere {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.hero-steam-wisp {
+  fill: none;
+  stroke: url(#hero-steam-gradient);
+  stroke-linecap: round;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  opacity: 0;
+  animation: hero-steam-rise 8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.hero-steam-wisp:nth-child(2) {
+  animation-delay: -2.8s;
+  animation-duration: 9.5s;
+}
+.hero-steam-wisp:nth-child(3) {
+  animation-delay: -5.4s;
+  animation-duration: 10.5s;
+}
+.hero-steam-wisp:nth-child(4) {
+  animation-delay: -1.6s;
+  animation-duration: 8.8s;
+}
+.hero-steam-wisp:nth-child(5) {
+  animation-delay: -6.2s;
+  animation-duration: 11s;
+}
+.hero-ember {
+  fill: var(--ember);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hero-ember-drift 9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.hero-ember:nth-child(2) {
+  animation-delay: -2s;
+  animation-duration: 11s;
+}
+.hero-ember:nth-child(3) {
+  animation-delay: -4.5s;
+  animation-duration: 10s;
+}
+.hero-ember:nth-child(4) {
+  animation-delay: -6.5s;
+  animation-duration: 12s;
+}
+.hero-ember:nth-child(5) {
+  animation-delay: -8s;
+  animation-duration: 10.5s;
 }
 .hero-shade {
   background: linear-gradient(
     90deg,
     var(--charcoal) 0%,
-    color-mix(in oklab, var(--charcoal) 92%, transparent) 28%,
-    color-mix(in oklab, var(--charcoal) 45%, transparent) 49%,
-    transparent 76%
+    color-mix(in oklab, var(--charcoal) 94%, transparent) 30%,
+    color-mix(in oklab, var(--charcoal) 68%, transparent) 50%,
+    color-mix(in oklab, var(--charcoal) 18%, transparent) 68%,
+    transparent 82%
   );
+}
+@keyframes hero-ambient {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-0.3%, -0.35%, 0) scale(1.018);
+  }
+}
+@keyframes hero-steam-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0) scale(0.94);
+  }
+  32% {
+    opacity: 0.2;
+  }
+  68% {
+    opacity: 0.1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(18px, -62px, 0) scale(1.08);
+  }
+}
+@keyframes hero-ember-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0) scale(0.7);
+  }
+  35% {
+    opacity: 0.3;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(20px, -76px, 0) scale(1.05);
+  }
 }
 .flavor-strip {
   display: flex;
