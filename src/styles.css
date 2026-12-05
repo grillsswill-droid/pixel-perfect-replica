@@ -499,30 +499,49 @@
 }
 
 .storefront-hero {
-  height: clamp(560px, calc(100svh - 210px), 760px);
+  min-height: clamp(560px, calc(100svh - 210px), 760px);
 }
 .hero-inner {
   position: relative;
   z-index: 1;
-  height: 100%;
-  padding-top: 40px;
-  padding-bottom: 60px;
+  min-height: inherit;
+  padding-top: 56px;
+  padding-bottom: 72px;
 }
 .hero-title {
   font-size: 88px;
   line-height: 0.98;
   font-stretch: 100%;
 }
-.hero-copy {
-  width: 50%;
+.hero-glow {
+  background:
+    radial-gradient(60% 70% at 78% 50%, color-mix(in oklab, var(--primary) 34%, transparent), transparent 70%),
+    radial-gradient(40% 50% at 10% 90%, color-mix(in oklab, var(--primary) 14%, transparent), transparent 70%);
 }
-.hero-scroll-scene {
-  height: 100%;
+.hero-frame {
+  aspect-ratio: 16 / 9;
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--cream) 12%, transparent),
+    0 40px 80px -30px color-mix(in oklab, var(--primary) 55%, transparent);
+}
+.hero-badge {
+  left: -18px;
+  bottom: -22px;
+  display: grid;
+  place-content: center;
+  width: 108px;
+  height: 108px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--cream);
+  text-align: center;
+  transform: rotate(-10deg);
+  box-shadow: 0 16px 30px -12px color-mix(in oklab, var(--charcoal) 80%, transparent);
 }
 .hero-food {
-  object-fit: contain;
-  object-position: right bottom;
-  transform-origin: 72% 62%;
+  object-fit: cover;
+  object-position: center;
+  transform-origin: 60% 60%;
   animation: hero-ambient 20s ease-in-out infinite alternate;
   will-change: transform;
 }
@@ -584,16 +603,7 @@
   animation-delay: -8s;
   animation-duration: 10.5s;
 }
-.hero-shade {
-  background: linear-gradient(
-    90deg,
-    var(--charcoal) 0%,
-    color-mix(in oklab, var(--charcoal) 94%, transparent) 30%,
-    color-mix(in oklab, var(--charcoal) 68%, transparent) 50%,
-    color-mix(in oklab, var(--charcoal) 18%, transparent) 68%,
-    transparent 82%
-  );
-}
+
 @keyframes hero-ambient {
   from {
     transform: translate3d(0, 0, 0) scale(1);
@@ -932,38 +942,37 @@
     font-size: 13px;
   }
   .storefront-hero {
-    height: clamp(650px, 85svh, 720px);
+    min-height: 0;
   }
   .hero-inner {
-    align-items: flex-start;
-    padding-top: 34px;
-    padding-bottom: 230px;
+    gap: 36px;
+    padding-top: 32px;
+    padding-bottom: 56px;
+  }
+  .hero-frame {
+    border-radius: 22px;
+  }
+  .hero-badge {
+    left: auto;
+    right: -6px;
+    bottom: -18px;
+    width: 84px;
+    height: 84px;
+  }
+  .hero-badge span:first-child {
+    font-size: 22px;
   }
   .hero-title {
     font-size: 58px;
   }
   .hero-copy {
-    width: 100%;
-    max-width: 360px;
+    max-width: none;
   }
   .hero-copy > p {
     max-width: 310px;
   }
   .hero-copy > div:last-child {
     margin-top: 22px;
-  }
-  .hero-food {
-    object-position: right bottom;
-  }
-  .hero-shade {
-    background: linear-gradient(
-      180deg,
-      var(--charcoal) 0%,
-      color-mix(in oklab, var(--charcoal) 94%, transparent) 42%,
-      color-mix(in oklab, var(--charcoal) 58%, transparent) 64%,
-      color-mix(in oklab, var(--charcoal) 8%, transparent) 88%,
-      transparent 100%
-    );
   }
   .flavor-strip {
     justify-content: flex-start;

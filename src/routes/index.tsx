@@ -531,28 +531,17 @@ function Hero() {
   const heroRef = useRef<HTMLElement | null>(null);
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] });
   const prefersReducedMotion = useReducedMotion();
-  const imageY = useTransform(scrollYProgress, [0, 1], ["0%", prefersReducedMotion ? "0%" : "8%"]);
+  const imageY = useTransform(scrollYProgress, [0, 1], ["0px", prefersReducedMotion ? "0px" : "-40px"]);
 
   return (
     <section
       ref={heroRef}
       className="storefront-hero relative isolate overflow-hidden bg-charcoal text-cream"
     >
-      <motion.div style={{ y: imageY }} className="hero-scroll-scene absolute inset-0 -z-20">
-        <img
-          src={heroAsset.url}
-          alt="A Grill & Swill double smash burger in logo-printed butcher paper, crispy chicken sandwich, lifted pepperoni pizza slice, milkshake and fudge sundae"
-          width="1792"
-          height="1008"
-          className="hero-food h-full w-full"
-          fetchPriority="high"
-        />
-        <HeroAtmosphere />
-      </motion.div>
-      <div className="hero-shade absolute inset-0 -z-10" />
+      <div className="hero-glow pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
 
-      <div className="hero-inner mx-auto flex max-w-7xl items-center px-5 sm:px-8">
-        <div className="hero-copy max-w-2xl">
+      <div className="hero-inner mx-auto grid max-w-7xl items-center gap-10 px-5 sm:px-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12">
+        <div className="hero-copy relative z-10 max-w-2xl">
           <h1 className="hero-title font-black uppercase">
             Grill <span className="text-ember">&</span>
             <br />
@@ -606,6 +595,24 @@ function Hero() {
             <span>Good things are happening on the grill</span>
           </div>
         </div>
+
+        <motion.figure style={{ y: imageY }} className="hero-visual relative m-0">
+          <div className="hero-frame relative overflow-hidden rounded-[28px]">
+            <img
+              src={heroAsset.url}
+              alt="A Grill & Swill double smash burger in logo-printed butcher paper, crispy chicken sandwich, lifted pepperoni pizza slice, milkshake and fudge sundae"
+              width="1792"
+              height="1008"
+              className="hero-food block h-full w-full"
+              fetchPriority="high"
+            />
+            <HeroAtmosphere />
+          </div>
+          <figcaption className="hero-badge absolute font-display font-black uppercase">
+            <span className="block text-3xl leading-none">48hr</span>
+            <span className="block text-[11px] tracking-widest">pizza dough</span>
+          </figcaption>
+        </motion.figure>
       </div>
 
       <a
