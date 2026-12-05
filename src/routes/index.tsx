@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { createPublicPageHead, seoFromMatches } from "@/lib/seo";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -542,22 +543,22 @@ function Hero() {
 
       <div className="hero-inner mx-auto grid max-w-7xl items-center gap-10 px-5 sm:px-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12">
         <div className="hero-copy relative z-10 max-w-2xl">
-          <h1 className="hero-title font-black uppercase">
+          <h1 className="hero-title hero-enter font-black uppercase" style={{ "--hero-delay": "80ms" } as CSSProperties}>
             Grill <span className="text-ember">&</span>
             <br />
             Swill<span className="text-ember">.</span>
           </h1>
 
-          <p className="mt-5 font-display text-xl font-bold uppercase text-cream sm:text-2xl">
+          <p style={{ "--hero-delay": "220ms" } as CSSProperties} className="hero-enter mt-5 font-display text-xl font-bold uppercase text-cream sm:text-2xl">
             Big bites. Good times.
           </p>
 
-          <p className="mt-4 max-w-md text-base leading-relaxed text-cream/80">
+          <p style={{ "--hero-delay": "320ms" } as CSSProperties} className="hero-enter mt-4 max-w-md text-base leading-relaxed text-cream/80">
             Smash burgers, hand-breaded chicken, 48-hour pizza dough. Made fresh, served fast, and
             worth getting your hands messy for.
           </p>
 
-          <div className="mt-9 flex flex-wrap items-center gap-4">
+          <div style={{ "--hero-delay": "430ms" } as CSSProperties} className="hero-enter mt-9 flex flex-wrap items-center gap-4">
             <Button asChild variant="hero" size="xl">
               <Link to="/menu">
                 Start your order <ArrowRight />
@@ -573,7 +574,7 @@ function Hero() {
             ) : null}
           </div>
 
-          <div className="mt-8 flex items-center gap-3 text-xs font-semibold text-cream/65">
+          <div style={{ "--hero-delay": "540ms" } as CSSProperties} className="hero-enter mt-8 flex items-center gap-3 text-xs font-semibold text-cream/65">
             <span className="flex -space-x-2">
               {[
                 { label: "Burger", icon: Flame },
@@ -597,7 +598,7 @@ function Hero() {
         </div>
 
         <motion.figure style={{ y: imageY }} className="hero-visual relative m-0">
-          <div className="hero-frame relative overflow-hidden rounded-[28px]">
+          <div className="hero-frame hero-enter-visual relative overflow-hidden rounded-[28px]">
             <img
               src={heroAsset.url}
               alt="A Grill & Swill double smash burger in logo-printed butcher paper, crispy chicken sandwich, lifted pepperoni pizza slice, milkshake and fudge sundae"
@@ -608,7 +609,7 @@ function Hero() {
             />
             <HeroAtmosphere />
           </div>
-          <figcaption className="hero-badge absolute font-display font-black uppercase">
+          <figcaption className="hero-badge hero-enter-badge absolute font-display font-black uppercase">
             <span className="block text-3xl leading-none">48hr</span>
             <span className="block text-[11px] tracking-widest">pizza dough</span>
           </figcaption>
