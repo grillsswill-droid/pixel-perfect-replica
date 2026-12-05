@@ -932,48 +932,37 @@
     font-size: 13px;
   }
   .storefront-hero {
-    height: clamp(550px, calc(100svh - 180px), 650px);
-    background-image:
-      linear-gradient(
-        90deg,
-        color-mix(in oklab, var(--charcoal) 82%, transparent),
-        color-mix(in oklab, var(--charcoal) 34%, transparent) 72%,
-        color-mix(in oklab, var(--charcoal) 18%, transparent)
-      ),
-      var(--mobile-hero-image);
-    background-position: center;
-    background-size: cover;
-  }
-  .storefront-hero > div:first-of-type {
-    display: none;
+    height: clamp(650px, 85svh, 720px);
   }
   .hero-inner {
     align-items: flex-start;
-    padding-top: 38px;
-    padding-bottom: 30px;
+    padding-top: 34px;
+    padding-bottom: 230px;
   }
   .hero-title {
     font-size: 58px;
   }
   .hero-copy {
     width: 100%;
-    max-width: 420px;
+    max-width: 360px;
   }
   .hero-copy > p {
     max-width: 310px;
   }
   .hero-copy > div:last-child {
-    margin-top: 28px;
+    margin-top: 22px;
   }
   .hero-food {
-    object-position: 58% center;
+    object-position: right bottom;
   }
   .hero-shade {
     background: linear-gradient(
-      90deg,
-      color-mix(in oklab, var(--charcoal) 95%, transparent),
-      color-mix(in oklab, var(--charcoal) 62%, transparent) 65%,
-      color-mix(in oklab, var(--charcoal) 22%, transparent)
+      180deg,
+      var(--charcoal) 0%,
+      color-mix(in oklab, var(--charcoal) 94%, transparent) 42%,
+      color-mix(in oklab, var(--charcoal) 58%, transparent) 64%,
+      color-mix(in oklab, var(--charcoal) 8%, transparent) 88%,
+      transparent 100%
     );
   }
   .flavor-strip {
@@ -1000,6 +989,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .hero-food,
+  .hero-steam-wisp,
+  .hero-ember {
+    animation: none !important;
+  }
   .loading-overlay {
     animation-duration: 3.2s !important;
   }

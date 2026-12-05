@@ -486,30 +486,68 @@ function QuickOrderCard({
   );
 }
 
+function HeroAtmosphere() {
+  return (
+    <svg
+      className="hero-atmosphere"
+      viewBox="0 0 1792 1008"
+      preserveAspectRatio="xMaxYMax meet"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <linearGradient id="hero-steam-gradient" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stopColor="var(--cream)" stopOpacity="0" />
+          <stop offset="0.38" stopColor="var(--cream)" stopOpacity="0.7" />
+          <stop offset="1" stopColor="var(--cream)" stopOpacity="0" />
+        </linearGradient>
+        <filter id="hero-steam-blur" x="-40%" y="-30%" width="180%" height="170%">
+          <feGaussianBlur stdDeviation="8" />
+        </filter>
+        <filter id="hero-ember-glow" x="-300%" y="-300%" width="700%" height="700%">
+          <feGaussianBlur stdDeviation="2.5" />
+        </filter>
+      </defs>
+      <g filter="url(#hero-steam-blur)">
+        <path className="hero-steam-wisp" strokeWidth="18" d="M706 514 C666 454 736 410 692 344 C656 290 710 246 690 174" />
+        <path className="hero-steam-wisp" strokeWidth="12" d="M814 472 C856 410 788 360 836 298 C872 250 824 196 858 132" />
+        <path className="hero-steam-wisp" strokeWidth="9" d="M916 484 C878 424 944 380 906 320 C872 268 930 224 914 164" />
+        <path className="hero-steam-wisp" strokeWidth="14" d="M1432 716 C1390 664 1460 610 1418 556 C1382 510 1436 466 1420 414" />
+        <path className="hero-steam-wisp" strokeWidth="9" d="M1530 690 C1570 634 1504 586 1548 534 C1582 494 1540 448 1562 402" />
+      </g>
+      <g filter="url(#hero-ember-glow)">
+        <circle className="hero-ember" cx="110" cy="280" r="4" />
+        <circle className="hero-ember" cx="270" cy="560" r="5" />
+        <circle className="hero-ember" cx="390" cy="220" r="3.5" />
+        <circle className="hero-ember" cx="470" cy="440" r="4.5" />
+        <circle className="hero-ember" cx="160" cy="720" r="3" />
+      </g>
+    </svg>
+  );
+}
+
 function Hero() {
   const { hasLocations } = useStorefrontLocations();
   const heroRef = useRef<HTMLElement | null>(null);
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] });
   const prefersReducedMotion = useReducedMotion();
-  const imageY = useTransform(scrollYProgress, [0, 1], ["0%", prefersReducedMotion ? "0%" : "16%"]);
+  const imageY = useTransform(scrollYProgress, [0, 1], ["0%", prefersReducedMotion ? "0%" : "8%"]);
 
   return (
     <section
       ref={heroRef}
       className="storefront-hero relative isolate overflow-hidden bg-charcoal text-cream"
-      style={
-        {
-          "--mobile-hero-image": `url(${meltingCheeseHeaven})`,
-        } as CSSProperties
-      }
     >
-      <motion.div style={{ y: imageY }} className="absolute inset-0 -z-20 h-[116%]">
+      <motion.div style={{ y: imageY }} className="hero-scroll-scene absolute inset-0 -z-20">
         <img
-          src={heroFeast}
-          alt="Grill & Swill smash burgers, pizza and drinks in our signature branded packaging"
-          className="hero-food h-full w-full object-cover object-center"
+          src={heroAsset.url}
+          alt="A Grill & Swill double smash burger in logo-printed butcher paper, crispy chicken sandwich, lifted pepperoni pizza slice, milkshake and fudge sundae"
+          width="1792"
+          height="1008"
+          className="hero-food h-full w-full"
           fetchPriority="high"
         />
+        <HeroAtmosphere />
       </motion.div>
       <div className="hero-shade absolute inset-0 -z-10" />
 
