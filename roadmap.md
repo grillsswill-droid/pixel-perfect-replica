@@ -1,5 +1,7 @@
 # Grill & Swill roadmap
 
+- [ ] Add AI craving and dietary menu recommendations with ordering and mobile verification
+
 - [x] Optimize responsive hero photo, add tiny loading placeholder, and strengthen visible steam with reduced-motion support
 
 - [x] Replace the home hero photo and add branded steam, ember and ambient motion with mobile/reduced-motion checks
