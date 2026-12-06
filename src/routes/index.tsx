@@ -17,10 +17,13 @@ import {
   X,
 } from "lucide-react";
 import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
-import { useDeferredValue, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import heroAsset from "@/assets/grill-swill-cinematic-hero.webp.asset.json";
+import heroSmall from "@/assets/grill-swill-hero-640.webp.asset.json";
+import heroMedium from "@/assets/grill-swill-hero-960.webp.asset.json";
+import heroLarge from "@/assets/grill-swill-hero-1440.webp.asset.json";
+import heroPlaceholder from "@/assets/grill-swill-hero-placeholder.webp.asset.json";
 import kitchenGrill from "@/assets/kitchen-grill.jpg";
 import { Reveal } from "@/components/site/reveal";
 import { ItemCustomizer } from "@/components/site/item-customizer";
@@ -503,7 +506,7 @@ function HeroAtmosphere() {
           <stop offset="1" stopColor="var(--cream)" stopOpacity="0" />
         </linearGradient>
         <filter id="hero-steam-blur" x="-40%" y="-30%" width="180%" height="170%">
-          <feGaussianBlur stdDeviation="8" />
+          <feGaussianBlur stdDeviation="4" />
         </filter>
         <filter id="hero-ember-glow" x="-300%" y="-300%" width="700%" height="700%">
           <feGaussianBlur stdDeviation="2.5" />
@@ -529,6 +532,12 @@ function HeroAtmosphere() {
 
 function Hero() {
   const { hasLocations } = useStorefrontLocations();
+  const photoRef = useRef<HTMLImageElement | null>(null);
+  const [photoLoaded, setPhotoLoaded] = useState(false);
+  useEffect(() => {
+    const photo = photoRef.current;
+    if (photo?.complete && photo.naturalWidth > 0) setPhotoLoaded(true);
+  }, []);
   const heroRef = useRef<HTMLElement | null>(null);
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] });
   const prefersReducedMotion = useReducedMotion();
@@ -600,11 +609,25 @@ function Hero() {
         <motion.figure style={{ y: imageY }} className="hero-visual relative m-0">
           <div className="hero-frame hero-enter-visual relative overflow-hidden rounded-[28px]">
             <img
-              src={heroAsset.url}
+              src={heroPlaceholder.url}
+              alt=""
+              aria-hidden="true"
+              className="hero-photo-placeholder absolute inset-0 h-full w-full"
+              width="32"
+              height="18"
+            />
+            <img
+              ref={photoRef}
+              src={heroMedium.url}
+              srcSet={`${heroSmall.url} 640w, ${heroMedium.url} 960w, ${heroLarge.url} 1440w`}
+              sizes="(min-width: 1280px) 638px, (min-width: 1024px) calc((100vw - 112px) * 0.55), (min-width: 640px) calc(100vw - 64px), calc(100vw - 40px)"
               alt="A Grill & Swill double smash burger in logo-printed butcher paper, crispy chicken sandwich, lifted pepperoni pizza slice, milkshake and fudge sundae"
               width="1792"
               height="1008"
-              className="hero-food block h-full w-full"
+              className="hero-food relative block h-full w-full"
+              data-loaded={photoLoaded}
+              onLoad={() => setPhotoLoaded(true)}
+              decoding="async"
               fetchPriority="high"
             />
             <HeroAtmosphere />

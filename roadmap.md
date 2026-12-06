@@ -1,5 +1,7 @@
 # Grill & Swill roadmap
 
+- [x] Optimize responsive hero photo, add tiny loading placeholder, and strengthen visible steam with reduced-motion support
+
 - [x] Replace the home hero photo and add branded steam, ember and ambient motion with mobile/reduced-motion checks
 - [x] Bolder storefront design and refined menu cards/navigation
 - [x] Custom branded website-entry loading animation and page-loading feedback
