@@ -539,16 +539,11 @@
   box-shadow: 0 16px 30px -12px color-mix(in oklab, var(--charcoal) 80%, transparent);
 }
 .hero-food {
-  opacity: 0;
-  transition: opacity 280ms ease;
   object-fit: cover;
   object-position: center;
   transform-origin: 60% 60%;
   animation: hero-ambient 20s ease-in-out infinite alternate;
   will-change: transform;
-}
-.hero-food[data-loaded="true"] {
-  opacity: 1;
 }
 .hero-photo-placeholder {
   object-fit: cover;
