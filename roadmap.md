@@ -1,6 +1,6 @@
 # Grill & Swill roadmap
 
-- [ ] Add AI craving and dietary menu recommendations with ordering and mobile verification
+- [x] Add AI craving and dietary menu recommendations with ordering and mobile verification
 
 - [x] Optimize responsive hero photo, add tiny loading placeholder, and strengthen visible steam with reduced-motion support
 

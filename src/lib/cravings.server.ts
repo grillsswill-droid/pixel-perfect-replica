@@ -25,7 +25,7 @@ export async function findCravingMatches(data: { craving: string; vegetarian: bo
     let text = '';
     for await (const event of stream) {
       if (event.type === 'response.output_text.delta') text += event.delta;
-      if (event.type === 'response.failed' || event.type === 'response.incomplete') throw new Error('Recommendation incomplete');
+      if (event.type === 'response.incomplete') throw new Error('Recommendation incomplete');
     }
     const result = recommendationSchema.parse(JSON.parse(text));
     return { picks: resolveCravingPicks(items, result.picks), note: result.note, error: null };

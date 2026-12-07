@@ -36,3 +36,5 @@ use the editor.
 - Checkout validation: every invalid detail becomes a CheckoutIssue pointing at a `checkout-<field>` input id, shown inline and in the payment-step summary, so customers can jump straight to the field to fix it.
 
 - Homepage photo uses responsive WebP asset sizes and a tiny blurred placeholder in a fixed-aspect frame; this avoids oversized mobile downloads and layout shifts while keeping steam CSS-only and reduced-motion aware.
+
+- Catalog reads share `catalog-menu.server.ts` between ordering and AI recommendations so both use the same availability and fallback; the craving form calls a server function that uses Gateway embeddings and streamed structured recommendations, validates returned IDs, and never certifies allergy safety.
