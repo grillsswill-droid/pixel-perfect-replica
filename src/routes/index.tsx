@@ -502,11 +502,12 @@ function HeroAtmosphere() {
       <defs>
         <linearGradient id="hero-steam-gradient" x1="0" y1="1" x2="0" y2="0">
           <stop offset="0" stopColor="var(--cream)" stopOpacity="0" />
-          <stop offset="0.38" stopColor="var(--cream)" stopOpacity="0.7" />
+          <stop offset="0.18" stopColor="var(--cream)" stopOpacity="0.5" />
+          <stop offset="0.5" stopColor="var(--cream)" stopOpacity="0.95" />
           <stop offset="1" stopColor="var(--cream)" stopOpacity="0" />
         </linearGradient>
         <filter id="hero-steam-blur" x="-40%" y="-30%" width="180%" height="170%">
-          <feGaussianBlur stdDeviation="4" />
+          <feGaussianBlur stdDeviation="6" />
         </filter>
         <filter id="hero-ember-glow" x="-300%" y="-300%" width="700%" height="700%">
           <feGaussianBlur stdDeviation="2.5" />
@@ -516,8 +517,9 @@ function HeroAtmosphere() {
         <path className="hero-steam-wisp" strokeWidth="18" d="M706 514 C666 454 736 410 692 344 C656 290 710 246 690 174" />
         <path className="hero-steam-wisp" strokeWidth="12" d="M814 472 C856 410 788 360 836 298 C872 250 824 196 858 132" />
         <path className="hero-steam-wisp" strokeWidth="9" d="M916 484 C878 424 944 380 906 320 C872 268 930 224 914 164" />
-        <path className="hero-steam-wisp" strokeWidth="14" d="M1432 716 C1390 664 1460 610 1418 556 C1382 510 1436 466 1420 414" />
-        <path className="hero-steam-wisp" strokeWidth="9" d="M1530 690 C1570 634 1504 586 1548 534 C1582 494 1540 448 1562 402" />
+        <path className="hero-steam-wisp" strokeWidth="28" d="M1190 862 C1150 806 1230 752 1186 688 C1150 632 1218 582 1200 504" />
+        <path className="hero-steam-wisp" strokeWidth="24" d="M1320 840 C1370 780 1288 726 1338 658 C1380 602 1320 546 1350 466" />
+        <path className="hero-steam-wisp" strokeWidth="20" d="M1438 812 C1394 756 1464 706 1422 648 C1388 598 1448 546 1432 486" />
       </g>
       <g filter="url(#hero-ember-glow)">
         <circle className="hero-ember" cx="110" cy="280" r="4" />
