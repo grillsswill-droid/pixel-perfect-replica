@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { createPublicPageHead, seoFromMatches } from "@/lib/seo";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -16,10 +17,13 @@ import {
   X,
 } from "lucide-react";
 import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
-import { useDeferredValue, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import heroAsset from "@/assets/grill-swill-cinematic-hero.webp.asset.json";
+import heroSmall from "@/assets/grill-swill-hero-640.webp.asset.json";
+import heroMedium from "@/assets/grill-swill-hero-960.webp.asset.json";
+import heroLarge from "@/assets/grill-swill-hero-1440.webp.asset.json";
+import heroPlaceholder from "@/assets/grill-swill-hero-placeholder.webp.asset.json";
 import kitchenGrill from "@/assets/kitchen-grill.jpg";
 import { Reveal } from "@/components/site/reveal";
 import { ItemCustomizer } from "@/components/site/item-customizer";
@@ -486,51 +490,86 @@ function QuickOrderCard({
   );
 }
 
+function HeroAtmosphere() {
+  return (
+    <svg
+      className="hero-atmosphere"
+      viewBox="0 0 1792 1008"
+      preserveAspectRatio="xMaxYMax meet"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <linearGradient id="hero-steam-gradient" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stopColor="var(--cream)" stopOpacity="0" />
+          <stop offset="0.18" stopColor="var(--cream)" stopOpacity="0.5" />
+          <stop offset="0.5" stopColor="var(--cream)" stopOpacity="0.95" />
+          <stop offset="1" stopColor="var(--cream)" stopOpacity="0" />
+        </linearGradient>
+        <filter id="hero-steam-blur" x="-40%" y="-30%" width="180%" height="170%">
+          <feGaussianBlur stdDeviation="6" />
+        </filter>
+        <filter id="hero-ember-glow" x="-300%" y="-300%" width="700%" height="700%">
+          <feGaussianBlur stdDeviation="2.5" />
+        </filter>
+      </defs>
+      <g filter="url(#hero-steam-blur)">
+        <path className="hero-steam-wisp" strokeWidth="18" d="M706 514 C666 454 736 410 692 344 C656 290 710 246 690 174" />
+        <path className="hero-steam-wisp" strokeWidth="12" d="M814 472 C856 410 788 360 836 298 C872 250 824 196 858 132" />
+        <path className="hero-steam-wisp" strokeWidth="9" d="M916 484 C878 424 944 380 906 320 C872 268 930 224 914 164" />
+        <path className="hero-steam-wisp" strokeWidth="28" d="M1190 862 C1150 806 1230 752 1186 688 C1150 632 1218 582 1200 504" />
+        <path className="hero-steam-wisp" strokeWidth="24" d="M1320 840 C1370 780 1288 726 1338 658 C1380 602 1320 546 1350 466" />
+        <path className="hero-steam-wisp" strokeWidth="20" d="M1438 812 C1394 756 1464 706 1422 648 C1388 598 1448 546 1432 486" />
+      </g>
+      <g filter="url(#hero-ember-glow)">
+        <circle className="hero-ember" cx="110" cy="280" r="4" />
+        <circle className="hero-ember" cx="270" cy="560" r="5" />
+        <circle className="hero-ember" cx="390" cy="220" r="3.5" />
+        <circle className="hero-ember" cx="470" cy="440" r="4.5" />
+        <circle className="hero-ember" cx="160" cy="720" r="3" />
+      </g>
+    </svg>
+  );
+}
+
 function Hero() {
   const { hasLocations } = useStorefrontLocations();
+  const photoRef = useRef<HTMLImageElement | null>(null);
+  const [photoLoaded, setPhotoLoaded] = useState(false);
+  useEffect(() => {
+    const photo = photoRef.current;
+    if (photo?.complete && photo.naturalWidth > 0) setPhotoLoaded(true);
+  }, []);
   const heroRef = useRef<HTMLElement | null>(null);
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] });
   const prefersReducedMotion = useReducedMotion();
-  const imageY = useTransform(scrollYProgress, [0, 1], ["0%", prefersReducedMotion ? "0%" : "16%"]);
+  const imageY = useTransform(scrollYProgress, [0, 1], ["0px", prefersReducedMotion ? "0px" : "-40px"]);
 
   return (
     <section
       ref={heroRef}
       className="storefront-hero relative isolate overflow-hidden bg-charcoal text-cream"
-      style={
-        {
-          "--mobile-hero-image": `url(${meltingCheeseHeaven})`,
-        } as CSSProperties
-      }
     >
-      <motion.div style={{ y: imageY }} className="absolute inset-0 -z-20 h-[116%]">
-        <img
-          src={heroFeast}
-          alt="Grill & Swill smash burgers, pizza and drinks in our signature branded packaging"
-          className="hero-food h-full w-full object-cover object-center"
-          fetchPriority="high"
-        />
-      </motion.div>
-      <div className="hero-shade absolute inset-0 -z-10" />
+      <div className="hero-glow pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
 
-      <div className="hero-inner mx-auto flex max-w-7xl items-center px-5 sm:px-8">
-        <div className="hero-copy max-w-2xl">
-          <h1 className="hero-title font-black uppercase">
+      <div className="hero-inner mx-auto grid max-w-7xl items-center gap-10 px-5 sm:px-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12">
+        <div className="hero-copy relative z-10 max-w-2xl">
+          <h1 className="hero-title hero-enter font-black uppercase" style={{ "--hero-delay": "80ms" } as CSSProperties}>
             Grill <span className="text-ember">&</span>
             <br />
             Swill<span className="text-ember">.</span>
           </h1>
 
-          <p className="mt-5 font-display text-xl font-bold uppercase text-cream sm:text-2xl">
+          <p style={{ "--hero-delay": "220ms" } as CSSProperties} className="hero-enter mt-5 font-display text-xl font-bold uppercase text-cream sm:text-2xl">
             Big bites. Good times.
           </p>
 
-          <p className="mt-4 max-w-md text-base leading-relaxed text-cream/80">
+          <p style={{ "--hero-delay": "320ms" } as CSSProperties} className="hero-enter mt-4 max-w-md text-base leading-relaxed text-cream/80">
             Smash burgers, hand-breaded chicken, 48-hour pizza dough. Made fresh, served fast, and
             worth getting your hands messy for.
           </p>
 
-          <div className="mt-9 flex flex-wrap items-center gap-4">
+          <div style={{ "--hero-delay": "430ms" } as CSSProperties} className="hero-enter mt-9 flex flex-wrap items-center gap-4">
             <Button asChild variant="hero" size="xl">
               <Link to="/menu">
                 Start your order <ArrowRight />
@@ -546,7 +585,7 @@ function Hero() {
             ) : null}
           </div>
 
-          <div className="mt-8 flex items-center gap-3 text-xs font-semibold text-cream/65">
+          <div style={{ "--hero-delay": "540ms" } as CSSProperties} className="hero-enter mt-8 flex items-center gap-3 text-xs font-semibold text-cream/65">
             <span className="flex -space-x-2">
               {[
                 { label: "Burger", icon: Flame },
@@ -568,6 +607,38 @@ function Hero() {
             <span>Good things are happening on the grill</span>
           </div>
         </div>
+
+        <motion.figure style={{ y: imageY }} className="hero-visual relative m-0">
+          <div className="hero-frame hero-enter-visual relative overflow-hidden rounded-[28px]">
+            <img
+              src={heroPlaceholder.url}
+              alt=""
+              aria-hidden="true"
+              className="hero-photo-placeholder absolute inset-0 h-full w-full"
+              width="32"
+              height="18"
+            />
+            <img
+              ref={photoRef}
+              src={heroMedium.url}
+              srcSet={`${heroSmall.url} 640w, ${heroMedium.url} 960w, ${heroLarge.url} 1440w`}
+              sizes="(min-width: 1280px) 638px, (min-width: 1024px) calc((100vw - 112px) * 0.55), (min-width: 640px) calc(100vw - 64px), calc(100vw - 40px)"
+              alt="A Grill & Swill double smash burger in logo-printed butcher paper, crispy chicken sandwich, lifted pepperoni pizza slice, milkshake and fudge sundae"
+              width="1792"
+              height="1008"
+              className="hero-food relative block h-full w-full"
+              data-loaded={photoLoaded}
+              onLoad={() => setPhotoLoaded(true)}
+              decoding="async"
+              fetchPriority="high"
+            />
+            <HeroAtmosphere />
+          </div>
+          <figcaption className="hero-badge hero-enter-badge absolute font-display font-black uppercase">
+            <span className="block text-3xl leading-none">48hr</span>
+            <span className="block text-[11px] tracking-widest">pizza dough</span>
+          </figcaption>
+        </motion.figure>
       </div>
 
       <a

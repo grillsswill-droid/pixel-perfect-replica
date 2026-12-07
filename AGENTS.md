@@ -34,3 +34,8 @@ use the editor.
 - Worker build: keep the `nitro.alias` mapping `"punycode/"` to the npm `punycode` package in vite.config.ts — tr46 (via the MongoDB driver) requires `"punycode/"`, which otherwise resolves to unenv's file path plus a slash and fails the publish build.
 
 - Checkout validation: every invalid detail becomes a CheckoutIssue pointing at a `checkout-<field>` input id, shown inline and in the payment-step summary, so customers can jump straight to the field to fix it.
+
+- Homepage photo uses responsive WebP asset sizes and a tiny blurred placeholder in a fixed-aspect frame; this avoids oversized mobile downloads and layout shifts while keeping steam CSS-only and reduced-motion aware.
+- Anchor hero steam paths to food coordinates in the photo's SVG viewBox and layer them above the image; this keeps pizza steam visible and aligned at every photo size.
+
+- Catalog reads share `catalog-menu.server.ts` between ordering and AI recommendations so both use the same availability and fallback; the craving form calls a server function that uses Gateway embeddings and streamed structured recommendations, validates returned IDs, and never certifies allergy safety.

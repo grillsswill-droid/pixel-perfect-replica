@@ -6,6 +6,7 @@ import { Search, X } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 
 import { ItemCustomizer } from "@/components/site/item-customizer";
+import { CravingFinder } from "@/components/site/craving-finder";
 import { MenuCard } from "@/components/site/menu-card";
 import { PageIntro } from "@/components/site/page-intro";
 import { categoriesQuery, menuQuery } from "@/lib/catalog.functions";
@@ -80,6 +81,7 @@ function MenuPage() {
         compact
       />
       <div className="mx-auto max-w-7xl px-4 pt-5 pb-32 sm:px-6 sm:pt-8 sm:pb-24">
+        <CravingFinder onSelect={setSelected} />
         <div className="sticky top-[91px] z-20 -mx-4 rounded-b-2xl bg-background/95 px-4 py-2 shadow-[0_18px_30px_-28px_var(--charcoal)] backdrop-blur-md sm:-mx-6 sm:px-6">
           <div
             className="menu-scroll-row flex snap-x flex-nowrap gap-1 overflow-x-auto pb-2"

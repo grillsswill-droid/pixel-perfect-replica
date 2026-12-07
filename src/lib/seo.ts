@@ -175,7 +175,7 @@ export function createPublicPageHead(path: string, configuration: SeoConfigurati
   if (!configuration.origin) return { meta, links, scripts };
 
   const canonical = new URL(page.path, configuration.origin).href;
-  const image = new URL(shareImage, configuration.origin).href;
+  const image = new URL(shareImage.url, configuration.origin).href;
   links.push({ rel: "canonical", href: canonical });
   meta[0] = {
     name: "robots",
@@ -184,11 +184,11 @@ export function createPublicPageHead(path: string, configuration: SeoConfigurati
   meta.push(
     { property: "og:url", content: canonical },
     { property: "og:image", content: image },
-    { property: "og:image:width", content: "1920" },
-    { property: "og:image:height", content: "1088" },
-    { property: "og:image:alt", content: "A Grill & Swill feast with burgers, pizza and sides" },
+    { property: "og:image:width", content: "1792" },
+    { property: "og:image:height", content: "1008" },
+    { property: "og:image:alt", content: "A Grill & Swill burger, chicken sandwich, pizza, milkshake and sundae" },
     { name: "twitter:image", content: image },
-    { name: "twitter:image:alt", content: "A Grill & Swill feast with burgers, pizza and sides" },
+    { name: "twitter:image:alt", content: "A Grill & Swill burger, chicken sandwich, pizza, milkshake and sundae" },
   );
 
   const home = new URL("/", configuration.origin).href;

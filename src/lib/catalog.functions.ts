@@ -1,3 +1,4 @@
+import { loadMenuCatalog } from "./catalog-menu.server";
 import { createServerFn } from "@tanstack/react-start";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
@@ -24,22 +25,6 @@ function getFallbackMenu(): MenuItem[] {
 
 export function resolveMenuCatalog(menu: MenuItem[]): MenuItem[] {
   return withMenuBundleAvailability(menu.length ? menu : getFallbackMenu());
-}
-
-async function loadMenuCatalog(): Promise<MenuItem[]> {
-  try {
-    const { collection, getMongoDatabase } = await import("./mongodb.server");
-    const { db } = await getMongoDatabase();
-    const menu = await collection<MenuItem>(db, "menu_items")
-      .find({})
-      .project<MenuItem>({ _id: 0 })
-      .sort({ category: 1, sort_order: 1 })
-      .toArray();
-    return resolveMenuCatalog(menu);
-  } catch (error) {
-    console.error("Menu data unavailable; using the bundled catalog.", error);
-    return resolveMenuCatalog([]);
-  }
 }
 
 export const getCategories = createServerFn({ method: "GET" }).handler(

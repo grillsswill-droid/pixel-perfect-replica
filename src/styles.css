@@ -499,35 +499,87 @@
 }
 
 .storefront-hero {
-  height: clamp(560px, calc(100svh - 210px), 760px);
+  min-height: clamp(560px, calc(100svh - 210px), 760px);
 }
 .hero-inner {
   position: relative;
   z-index: 1;
-  height: 100%;
-  padding-top: 40px;
-  padding-bottom: 60px;
+  min-height: inherit;
+  padding-top: 56px;
+  padding-bottom: 72px;
 }
 .hero-title {
   font-size: 88px;
   line-height: 0.98;
   font-stretch: 100%;
 }
-.hero-copy {
-  width: 50%;
+.hero-glow {
+  background:
+    radial-gradient(60% 70% at 78% 50%, color-mix(in oklab, var(--primary) 34%, transparent), transparent 70%),
+    radial-gradient(40% 50% at 10% 90%, color-mix(in oklab, var(--primary) 14%, transparent), transparent 70%);
 }
-.hero-scroll-scene {
-  height: 100%;
+.hero-frame {
+  aspect-ratio: 16 / 9;
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--cream) 12%, transparent),
+    0 40px 80px -30px color-mix(in oklab, var(--primary) 55%, transparent);
+}
+.hero-badge {
+  left: -18px;
+  bottom: -22px;
+  display: grid;
+  place-content: center;
+  width: 108px;
+  height: 108px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--cream);
+  text-align: center;
+  transform: rotate(-10deg);
+  box-shadow: 0 16px 30px -12px color-mix(in oklab, var(--charcoal) 80%, transparent);
 }
 .hero-food {
-  object-fit: contain;
-  object-position: right bottom;
-  transform-origin: 72% 62%;
+  opacity: 0;
+  transition: opacity 280ms ease;
+  object-fit: cover;
+  object-position: center;
+  transform-origin: 60% 60%;
   animation: hero-ambient 20s ease-in-out infinite alternate;
   will-change: transform;
 }
+.hero-food[data-loaded="true"] {
+  opacity: 1;
+}
+.hero-photo-placeholder {
+  object-fit: cover;
+  filter: blur(10px);
+  transform: scale(1.08);
+  background: var(--charcoal);
+}
+.hero-enter {
+  animation: hero-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) var(--hero-delay, 0ms) both;
+}
+.hero-enter-visual {
+  animation: hero-visual-in 1000ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+}
+.hero-enter-badge {
+  animation: hero-badge-in 600ms cubic-bezier(0.34, 1.56, 0.64, 1) 900ms both;
+}
+@keyframes hero-rise {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hero-visual-in {
+  from { opacity: 0; transform: translate3d(0, 24px, 0) scale(0.97); clip-path: inset(8% 8% 8% 8% round 28px); }
+  to { opacity: 1; transform: none; clip-path: inset(0 0 0 0 round 28px); }
+}
+@keyframes hero-badge-in {
+  from { opacity: 0; transform: rotate(-30deg) scale(0.6); }
+  to { opacity: 1; transform: rotate(-10deg) scale(1); }
+}
 .hero-atmosphere {
   position: absolute;
+  z-index: 1;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -541,24 +593,29 @@
   transform-box: fill-box;
   transform-origin: center bottom;
   opacity: 0;
-  animation: hero-steam-rise 8s ease-in-out infinite;
+  animation: hero-steam-rise 5s ease-in-out infinite;
+  animation-delay: -1.5s;
   will-change: transform, opacity;
 }
 .hero-steam-wisp:nth-child(2) {
   animation-delay: -2.8s;
-  animation-duration: 9.5s;
+  animation-duration: 5.5s;
 }
 .hero-steam-wisp:nth-child(3) {
   animation-delay: -5.4s;
-  animation-duration: 10.5s;
+  animation-duration: 6s;
 }
 .hero-steam-wisp:nth-child(4) {
   animation-delay: -1.6s;
-  animation-duration: 8.8s;
+  animation-duration: 5.2s;
 }
 .hero-steam-wisp:nth-child(5) {
   animation-delay: -6.2s;
-  animation-duration: 11s;
+  animation-duration: 6.2s;
+}
+.hero-steam-wisp:nth-child(6) {
+  animation-delay: -3.4s;
+  animation-duration: 5.8s;
 }
 .hero-ember {
   fill: var(--ember);
@@ -584,16 +641,7 @@
   animation-delay: -8s;
   animation-duration: 10.5s;
 }
-.hero-shade {
-  background: linear-gradient(
-    90deg,
-    var(--charcoal) 0%,
-    color-mix(in oklab, var(--charcoal) 94%, transparent) 30%,
-    color-mix(in oklab, var(--charcoal) 68%, transparent) 50%,
-    color-mix(in oklab, var(--charcoal) 18%, transparent) 68%,
-    transparent 82%
-  );
-}
+
 @keyframes hero-ambient {
   from {
     transform: translate3d(0, 0, 0) scale(1);
@@ -604,17 +652,17 @@
 }
 @keyframes hero-steam-rise {
   0% {
-    opacity: 0;
+    opacity: 0.12;
     transform: translate3d(0, 28px, 0) scale(0.94);
   }
   32% {
-    opacity: 0.2;
+    opacity: 0.9;
   }
   68% {
-    opacity: 0.1;
+    opacity: 0.65;
   }
   100% {
-    opacity: 0;
+    opacity: 0.12;
     transform: translate3d(18px, -62px, 0) scale(1.08);
   }
 }
@@ -932,49 +980,37 @@
     font-size: 13px;
   }
   .storefront-hero {
-    height: clamp(550px, calc(100svh - 180px), 650px);
-    background-image:
-      linear-gradient(
-        90deg,
-        color-mix(in oklab, var(--charcoal) 82%, transparent),
-        color-mix(in oklab, var(--charcoal) 34%, transparent) 72%,
-        color-mix(in oklab, var(--charcoal) 18%, transparent)
-      ),
-      var(--mobile-hero-image);
-    background-position: center;
-    background-size: cover;
-  }
-  .storefront-hero > div:first-of-type {
-    display: none;
+    min-height: 0;
   }
   .hero-inner {
-    align-items: flex-start;
-    padding-top: 38px;
-    padding-bottom: 30px;
+    gap: 36px;
+    padding-top: 32px;
+    padding-bottom: 56px;
+  }
+  .hero-frame {
+    border-radius: 22px;
+  }
+  .hero-badge {
+    left: auto;
+    right: -6px;
+    bottom: -18px;
+    width: 84px;
+    height: 84px;
+  }
+  .hero-badge span:first-child {
+    font-size: 22px;
   }
   .hero-title {
     font-size: 58px;
   }
   .hero-copy {
-    width: 100%;
-    max-width: 420px;
+    max-width: none;
   }
   .hero-copy > p {
     max-width: 310px;
   }
   .hero-copy > div:last-child {
-    margin-top: 28px;
-  }
-  .hero-food {
-    object-position: 58% center;
-  }
-  .hero-shade {
-    background: linear-gradient(
-      90deg,
-      color-mix(in oklab, var(--charcoal) 95%, transparent),
-      color-mix(in oklab, var(--charcoal) 62%, transparent) 65%,
-      color-mix(in oklab, var(--charcoal) 22%, transparent)
-    );
+    margin-top: 22px;
   }
   .flavor-strip {
     justify-content: flex-start;
@@ -1000,6 +1036,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .hero-enter,
+  .hero-enter-visual,
+  .hero-enter-badge,
+  .hero-food,
+  .hero-steam-wisp,
+  .hero-ember {
+    animation: none !important;
+  }
   .loading-overlay {
     animation-duration: 3.2s !important;
   }
