@@ -35,17 +35,16 @@ function providerErrorMessage(error: PaymentProviderError): string {
   switch (error.code) {
     case "network_error":
     case "timeout":
-      return "Flutterwave is temporarily unreachable. Please try again.";
+      return "We couldn't confirm whether Flutterwave started this payment. Don't try again yet; wait for confirmation or contact store support.";
     case "provider_rejected": {
-      const reason = error.message?.trim();
-      return reason
-        ? `Flutterwave rejected the checkout request: ${reason}`
-        : "Flutterwave rejected the checkout request. Please contact the store if this continues.";
+      return "Flutterwave couldn't start this payment. If your account shows a charge, don't retry; contact store support.";
     }
+    case "invalid_response":
+      return "We couldn't confirm whether Flutterwave started this payment. Don't try again yet; wait for confirmation or contact store support.";
     case "missing_checkout_url":
     case "invalid_checkout_url":
     case "unexpected_checkout_url":
-      return "Flutterwave returned an unsupported checkout address. Contact Flutterwave support if this continues.";
+      return "We couldn't confirm the payment checkout. Don't start another payment yet; contact store support.";
     default:
       return "Flutterwave couldn't start checkout. Please try again.";
   }
@@ -104,7 +103,10 @@ export async function handleInitializePaymentRequest(request: Request): Promise<
       );
     }
     if (error instanceof PaymentRequestError) {
-      return json({ ok: false, error: error.message }, 409);
+      return json(
+        { ok: false, error: error.message, ...(error.code ? { code: error.code } : {}) },
+        409,
+      );
     }
     if (error instanceof PaymentConfigurationError) {
       console.error("Flutterwave checkout configuration error", {

@@ -8,7 +8,10 @@ export const CUSTOMER_LOCAL_STORAGE_KEYS = [
   MAP_PREFERENCE_KEY,
 ] as const;
 
-export const CUSTOMER_SESSION_STORAGE_KEYS = ["grill-swill-checkout-request-v1"] as const;
+export const CUSTOMER_SESSION_STORAGE_KEYS = [
+  "grill-swill-checkout-request-v1",
+  "grill-swill-checkout-attempt-v1",
+] as const;
 
 /** A customer action, scoped to this application's device data, never server records. */
 export function clearCustomerBrowserData(local: Storage, session: Storage): void {

@@ -101,9 +101,23 @@ required by Flutterwave Standard and are not read by this application.
 Both test and live payments use the documented
 `https://api.flutterwave.com/v3/payments` endpoint. The server redirects only to
 the returned HTTPS URL on `checkout.flutterwave.com`. The application stops
-reusing a stored link after 30 minutes. A stale, expired, or unexpected link
-(including a `dev-flutterwave.com` URL) is not reused; the server starts a new attempt with a
-new transaction reference instead.
+reusing a stored link after 30 minutes. A pending or uncertain attempt is never
+replaced with a new transaction reference just because its hosted link expires or
+a request times out. A new attempt is created only after the previous transaction
+has a verified terminal failure/cancellation and the customer explicitly submits
+checkout again. An order request ID resumes the unpaid order, while a separate
+attempt request ID makes each Pay submission idempotent; replayed IDs reuse the
+existing hosted checkout or are rejected if that attempt is already terminal.
+The browser retains both IDs across redirects and rotates the attempt ID only
+after the server confirms that another customer-authorized attempt is safe. This
+avoids duplicate charges when Flutterwave accepted a request but its response
+was lost.
+
+`FLW_PAYMENT_OPTIONS` optionally controls the comma-separated payment methods
+shown by Flutterwave's hosted checkout. It defaults to `card`; enable other
+options only after confirming they are approved for the merchant account,
+currency, and customer countries. The customer selects on the hosted checkout;
+the application never switches gateways after an issuer decline.
 
 Set `PUBLIC_SITE_URL` to the deployed HTTPS origin so the redirect URL is
 generated as `/api/payments/verify`. For this Vercel deployment, use
@@ -134,12 +148,21 @@ intended):
 PUBLIC_SITE_URL=https://your-production-domain.example
 FLW_SECRET_KEY=<raw live FLWSECK-... or test FLWSECK_TEST-... secret key>
 FLW_SECRET_HASH=<the random dashboard webhook secret hash>
+FLW_PAYMENT_OPTIONS=card
 ```
 
 After changing a Vercel environment variable, redeploy the application. In the
 Flutterwave dashboard mode matching the key, set the webhook URL above, set the
 matching secret hash, and enable webhook retries. Do not add any Flutterwave
 credential to a `VITE_*` variable or commit it to the repository.
+
+Payment attempts and safe processor diagnostics are available from the
+administrator Orders view. Diagnostics include the transaction/reference,
+amount/currency, payment method, issuing country/network when returned,
+Flutterwave/processor status and a normalized failure category. Full card
+numbers, CVVs, and authentication credentials are not stored. Paystack and
+Squad are represented as future gateway adapter options only; they are not
+configured or offered to customers, and no automatic gateway fallback occurs.
 
 For a production Node.js server, build and start with:
 

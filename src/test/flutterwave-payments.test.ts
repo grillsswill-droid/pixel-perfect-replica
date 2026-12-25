@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PaymentProviderError,
   assertFlutterwaveTransactionMatchesOrder,
+  classifyFlutterwaveFailure,
   createFlutterwaveCheckout,
   flutterwaveCredentialMode,
+  flutterwavePaymentOptions,
   flutterwaveWebhookEventId,
   initializeFlutterwavePaymentSchema,
   paymentOutcome,
+  paymentFailureSource,
   validateFlutterwaveCheckoutUrl,
   validatePublicSiteUrl,
   verifyFlutterwaveWebhookHash,
@@ -64,6 +67,7 @@ const paymentOrder: OrderDocument = {
 const validPayment = {
   guestId: uuid,
   requestId: "00000000-0000-4000-8000-000000000002",
+  attemptRequestId: "00000000-0000-4000-8000-000000000003",
   lines: [
     {
       itemId: uuid,
@@ -135,6 +139,15 @@ describe("Flutterwave payment request validation", () => {
         ...validPayment,
         email: "not-an-email",
         amount: 42.501,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("requires a distinct idempotency key for each submitted payment attempt", () => {
+    expect(
+      initializeFlutterwavePaymentSchema.safeParse({
+        ...validPayment,
+        attemptRequestId: undefined,
       }).success,
     ).toBe(false);
   });
@@ -330,6 +343,105 @@ describe("Flutterwave credential mode diagnostics", () => {
     vi.stubEnv("FLW_SECRET_KEY", secretKey);
 
     expect(flutterwaveCredentialMode()).toBe(mode);
+  });
+});
+
+describe("Flutterwave decline classification", () => {
+  it.each([
+    ["You've exceeded the failed attempt limit on this card", "card_velocity"],
+    ["Restricted card", "restricted_card"],
+    ["Suspected fraud", "suspected_fraud"],
+    ["Security violation", "security_violation"],
+    ["Stolen card", "stolen_card"],
+    ["Expired card", "expired_card"],
+    ["Invalid card number", "invalid_card"],
+    ["Insufficient funds", "insufficient_funds"],
+    ["3-D Secure authentication failed", "authentication_failed"],
+    ["Declined by issuer", "issuer_declined"],
+  ] as const)("classifies %s without retrying it", (response, expectedCategory) => {
+    const category = classifyFlutterwaveFailure({
+      status: "failed",
+      processor_response: response,
+    });
+
+    expect(category).toBe(expectedCategory);
+    expect(paymentFailureSource(category)).toBe(
+      [
+        "card_velocity",
+        "restricted_card",
+        "suspected_fraud",
+        "security_violation",
+        "stolen_card",
+      ].includes(category)
+        ? "flutterwave_risk"
+        : ["expired_card", "invalid_card", "insufficient_funds", "issuer_declined"].includes(
+              category,
+            )
+          ? "issuer"
+          : "processor",
+    );
+  });
+
+  it("captures only safe card metadata and redacts processor response secrets", () => {
+    const outcome = paymentOutcome({
+      id: 12345,
+      tx_ref: paymentOrder.payment_reference,
+      amount: 42.5,
+      currency: "USD",
+      status: "failed",
+      payment_type: "card",
+      processor_response: "Attempt 4111111111111111 CVV: 123",
+      card: {
+        last_4digits: "4242",
+        issuer_country: "US",
+        type: "visa",
+      },
+    });
+
+    expect(outcome).toMatchObject({
+      cardIssuerCountry: "US",
+      cardNetwork: "visa",
+      processorResponseMessage: "Attempt [redacted] [redacted]",
+    });
+    expect(outcome).not.toHaveProperty("cardNumber");
+    expect(outcome).not.toHaveProperty("cvv");
+  });
+});
+
+describe("Flutterwave hosted payment options", () => {
+  it("defaults to card and offers only configured hosted checkout options", async () => {
+    vi.stubEnv("FLW_SECRET_KEY", "FLWSECK_TEST-unit-test-X");
+    vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
+    expect(flutterwavePaymentOptions()).toBe("card");
+    vi.stubEnv("FLW_PAYMENT_OPTIONS", "card,banktransfer");
+    expect(flutterwavePaymentOptions()).toBe("card,banktransfer");
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        status: "success",
+        data: { link: "https://checkout.flutterwave.com/v3/hosted/pay/flwlnk-options" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createFlutterwaveCheckout(paymentOrder);
+
+    const [, requestInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(requestInit.body))).toMatchObject({
+      payment_options: "card,banktransfer",
+    });
+  });
+
+  it("rejects malformed hosted option configuration before contacting Flutterwave", async () => {
+    vi.stubEnv("FLW_SECRET_KEY", "FLWSECK_TEST-unit-test-X");
+    vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
+    vi.stubEnv("FLW_PAYMENT_OPTIONS", "card,https://attacker.example");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(createFlutterwaveCheckout(paymentOrder)).rejects.toMatchObject({
+      code: "invalid_payment_options",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
@@ -557,5 +669,6 @@ describe("Flutterwave transaction verification", () => {
     expect(callbackPaymentStatus("processing")).toBe("pending");
     expect(callbackPaymentStatus("abandoned")).toBe("cancelled");
     expect(callbackPaymentStatus("failed")).toBe("failed");
+    expect(callbackPaymentStatus("successful")).toBeNull();
   });
 });

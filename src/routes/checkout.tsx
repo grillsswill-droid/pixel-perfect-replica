@@ -33,7 +33,11 @@ import { getCheckoutConfiguration } from "@/lib/admin.functions";
 import { foodImage } from "@/lib/food-images";
 import { guestRewardsQuery } from "@/lib/order-queries";
 import { deliveryAddressSchema, type DeliveryAddress } from "@/lib/orders.functions";
-import { MINIMUM_FLUTTERWAVE_PAYMENT_CENTS } from "@/lib/payment-types";
+import {
+  MINIMUM_FLUTTERWAVE_PAYMENT_CENTS,
+  customerPaymentFailureMessage,
+  paymentFailureCategorySchema,
+} from "@/lib/payment-types";
 import {
   DELIVERY_FEE_CENTS,
   FREE_DELIVERY_THRESHOLD_CENTS,
@@ -50,6 +54,7 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/checkout")({
   validateSearch: z.object({
     payment: z.enum(["pending", "cancelled", "failed", "verification_error"]).optional(),
+    reason: paymentFailureCategorySchema.optional(),
   }),
   head: () => ({
     meta: [
@@ -70,6 +75,7 @@ export const Route = createFileRoute("/checkout")({
 
 const CONTACT_KEY = "grill-swill-contact-v1";
 const CHECKOUT_REQUEST_KEY = "grill-swill-checkout-request-v1";
+const CHECKOUT_ATTEMPT_KEY = "grill-swill-checkout-attempt-v1";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[\d\s()+.-]{10,20}$/;
@@ -166,7 +172,7 @@ function paymentIssueFromServerMessage(message: string): CheckoutIssue | null {
 function CheckoutPage() {
   const cart = useCart();
   const guestId = useGuestId();
-  const { payment } = Route.useSearch();
+  const { payment, reason } = Route.useSearch();
   const { data: rewards } = useQuery(guestRewardsQuery(guestId));
   const { data: checkoutConfiguration } = useQuery({
     queryKey: ["checkout-configuration"],
@@ -174,6 +180,8 @@ function CheckoutPage() {
     staleTime: 60_000,
   });
   const requestId = useRef<string | null>(null);
+  const attemptRequestId = useRef<string | null>(null);
+  const submitInFlight = useRef(false);
   const serverErrorRef = useRef<HTMLParagraphElement | null>(null);
   const paymentIssuesRef = useRef<HTMLDivElement | null>(null);
   const checkoutRef = useRef<HTMLDivElement | null>(null);
@@ -221,21 +229,19 @@ function CheckoutPage() {
 
   useEffect(() => {
     if (!payment) return;
-    if (payment !== "pending") {
-      requestId.current = null;
-      window.sessionStorage.removeItem(CHECKOUT_REQUEST_KEY);
-    }
     setStep(2);
     setServerError(
       payment === "pending"
-        ? "Payment is still pending. Don’t retry yet—we’ll confirm it automatically when Flutterwave completes it."
+        ? "Payment is still being confirmed. Don’t create another payment yet. You can resume the same checkout or contact store support."
         : payment === "cancelled"
           ? "Payment was cancelled. Your bag is still here when you're ready to try again."
           : payment === "failed"
-            ? "Flutterwave did not complete the payment. Check your details and try again."
+            ? reason
+              ? customerPaymentFailureMessage(reason)
+              : "Your bank or payment provider couldn't approve this payment. Contact your bank or choose another eligible payment option. If your account shows a charge, don't retry yet."
             : "We couldn't confirm the payment yet. If you were charged, don't retry immediately—contact support with your Flutterwave receipt.",
     );
-  }, [payment]);
+  }, [payment, reason]);
 
   useEffect(() => {
     if (serverError) serverErrorRef.current?.focus();
@@ -382,6 +388,7 @@ function CheckoutPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitInFlight.current) return;
     setServerError(null);
     const issues = validateDetails();
     setPaymentIssues(issues);
@@ -410,6 +417,15 @@ function CheckoutPage() {
         : window.crypto.randomUUID());
     requestId.current = checkoutRequestId;
     window.sessionStorage.setItem(CHECKOUT_REQUEST_KEY, checkoutRequestId);
+    const savedAttemptRequestId = window.sessionStorage.getItem(CHECKOUT_ATTEMPT_KEY);
+    const paymentAttemptRequestId =
+      attemptRequestId.current ??
+      (savedAttemptRequestId && UUID_PATTERN.test(savedAttemptRequestId)
+        ? savedAttemptRequestId
+        : window.crypto.randomUUID());
+    attemptRequestId.current = paymentAttemptRequestId;
+    window.sessionStorage.setItem(CHECKOUT_ATTEMPT_KEY, paymentAttemptRequestId);
+    submitInFlight.current = true;
     setPlacing(true);
     try {
       const customerName = address.name.trim();
@@ -420,6 +436,7 @@ function CheckoutPage() {
         body: JSON.stringify({
           guestId,
           requestId: checkoutRequestId,
+          attemptRequestId: paymentAttemptRequestId,
           lines: cart.lines.map((l) => ({
             itemId: l.itemId,
             quantity: l.quantity,
@@ -450,11 +467,18 @@ function CheckoutPage() {
             : "We couldn't start Flutterwave checkout. Your bag and details are saved—please try again.";
         if (payload && "code" in payload && payload.code === "invalid_checkout_data") {
           requestId.current = null;
+          attemptRequestId.current = null;
           window.sessionStorage.removeItem(CHECKOUT_REQUEST_KEY);
+          window.sessionStorage.removeItem(CHECKOUT_ATTEMPT_KEY);
           const invalidFields = payload.fields?.filter(Boolean) ?? [];
           if (invalidFields.length > 0) {
             message = `${message} Invalid fields: ${invalidFields.join(", ")}.`;
           }
+        }
+        if (payload && "code" in payload && payload.code === "new_attempt_required") {
+          const nextAttemptRequestId = window.crypto.randomUUID();
+          attemptRequestId.current = nextAttemptRequestId;
+          window.sessionStorage.setItem(CHECKOUT_ATTEMPT_KEY, nextAttemptRequestId);
         }
         const issue = paymentIssueFromServerMessage(message);
         if (issue) setPaymentIssues([issue]);
@@ -464,8 +488,11 @@ function CheckoutPage() {
       window.location.assign(payload.link);
     } catch (e) {
       console.error(e);
-      setServerError("We couldn't start payment. You weren't charged—please try again.");
+      setServerError(
+        "We couldn't confirm whether payment checkout started. Don't submit again yet; wait for confirmation or contact store support.",
+      );
     } finally {
+      submitInFlight.current = false;
       setPlacing(false);
     }
   }
@@ -855,9 +882,9 @@ function CheckoutPage() {
                         Flutterwave checkout
                       </h3>
                       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                        Continue to Flutterwave to choose a supported payment method. Card and bank
-                        details are entered on Flutterwave's hosted checkout and never pass through
-                        this website.
+                        Continue to Flutterwave's hosted checkout to choose from the payment options
+                        enabled for this store. Card and bank details are entered there and never
+                        pass through this website.
                       </p>
                     </div>
 
@@ -922,15 +949,23 @@ function CheckoutPage() {
                     )}
 
                     {serverError && (
-                      <p
+                      <div
                         ref={serverErrorRef}
                         role="alert"
                         tabIndex={-1}
-                        className="mt-4 flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm font-semibold leading-6 text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm font-semibold leading-6 text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <AlertCircle className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
-                        <span>{serverError}</span>
-                      </p>
+                        <p className="flex items-start gap-3">
+                          <AlertCircle className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
+                          <span>{serverError}</span>
+                        </p>
+                        <Link
+                          to="/support"
+                          className="mt-2 inline-flex min-h-11 items-center font-bold underline underline-offset-4"
+                        >
+                          Contact store support
+                        </Link>
+                      </div>
                     )}
                     <Button
                       type="submit"
@@ -939,10 +974,16 @@ function CheckoutPage() {
                       className="mt-6 h-auto min-h-14 w-full whitespace-normal px-4 py-3 leading-5"
                       loading={placing}
                       disabled={Boolean(
-                        totals && totals.totalCents < MINIMUM_FLUTTERWAVE_PAYMENT_CENTS,
+                        placing ||
+                        (totals && totals.totalCents < MINIMUM_FLUTTERWAVE_PAYMENT_CENTS),
                       )}
                     >
-                      <Lock className="h-4 w-4" aria-hidden="true" /> Continue to Flutterwave{" "}
+                      <Lock className="h-4 w-4" aria-hidden="true" />{" "}
+                      {payment === "failed" || payment === "cancelled"
+                        ? "Choose another payment option"
+                        : payment === "pending"
+                          ? "Resume existing checkout"
+                          : "Continue to Flutterwave"}{" "}
                       {totals ? `· ${formatMoney(totals.totalCents)}` : ""}
                     </Button>
                     <p className="mt-4 text-sm leading-6 text-muted-foreground">

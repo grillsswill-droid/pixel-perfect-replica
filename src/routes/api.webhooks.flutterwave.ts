@@ -98,6 +98,15 @@ export const Route = createFileRoute("/api/webhooks/flutterwave")({
             transactionId,
             expectedTxRef: payload.data.tx_ref ?? null,
           });
+          if (!result.successful && result.status === "pending") {
+            await failFlutterwaveWebhookEvent({
+              eventType: payload.event,
+              transactionId,
+              transactionStatus,
+              errorCode: "verification_pending",
+            });
+            return json({ received: false, verified: false, status: "pending" }, 503);
+          }
           await completeFlutterwaveWebhookEvent({
             eventType: payload.event,
             transactionId,

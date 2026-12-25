@@ -529,6 +529,61 @@ function OrderTable({
                   <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-bold text-primary">
                     {statusLabel(order.status, order.fulfillment)}
                   </span>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Payment: {order.payment_status ?? "not charged"}
+                  </p>
+                  {order.payment_attempts.length > 0 ? (
+                    <details className="mt-1 max-w-xs">
+                      <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-primary">
+                        {order.payment_attempts.length} payment{" "}
+                        {order.payment_attempts.length === 1 ? "attempt" : "attempts"}
+                      </summary>
+                      <ul className="space-y-3 py-2 text-xs">
+                        {order.payment_attempts.map((attempt) => (
+                          <li
+                            key={attempt.id}
+                            className="space-y-1 rounded-lg border border-border p-2"
+                          >
+                            <p className="font-bold">
+                              {attempt.provider} · {attempt.status}
+                            </p>
+                            <p className="break-all">Reference: {attempt.reference}</p>
+                            {attempt.transaction_id ? (
+                              <p className="break-all">Transaction: {attempt.transaction_id}</p>
+                            ) : null}
+                            <p>
+                              Amount: {(attempt.amount_cents / 100).toFixed(2)} {attempt.currency}
+                              {attempt.amount_cents !== attempt.expected_amount_cents ||
+                              attempt.currency !== attempt.expected_currency
+                                ? ` (expected ${(attempt.expected_amount_cents / 100).toFixed(2)} ${attempt.expected_currency})`
+                                : ""}
+                            </p>
+                            <p>Method: {attempt.payment_method}</p>
+                            {attempt.card_issuer_country ? (
+                              <p>Issuing country: {attempt.card_issuer_country}</p>
+                            ) : null}
+                            {attempt.card_network ? <p>Network: {attempt.card_network}</p> : null}
+                            {attempt.provider_status ? (
+                              <p>Flutterwave status: {attempt.provider_status}</p>
+                            ) : null}
+                            {attempt.processor_response_code ? (
+                              <p>Processor code: {attempt.processor_response_code}</p>
+                            ) : null}
+                            {attempt.processor_response_message ? (
+                              <p>Processor response: {attempt.processor_response_message}</p>
+                            ) : null}
+                            {attempt.failure_category ? (
+                              <p>
+                                Failure: {attempt.failure_category}
+                                {attempt.failure_source ? ` (${attempt.failure_source})` : ""}
+                              </p>
+                            ) : null}
+                            <p>{new Date(attempt.created_at).toLocaleString()}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
                 </td>
                 <td className="px-3 py-3 capitalize">{order.fulfillment}</td>
                 <td className="px-3 py-3">

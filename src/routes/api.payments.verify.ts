@@ -1,25 +1,26 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { PaymentConfigurationError, PaymentVerificationError } from "../lib/payment-types";
-import {
-  PaymentProviderError,
-  recordFlutterwaveCallbackStatus,
-  verifyAndFinalizeFlutterwavePayment,
-} from "../lib/payments.server";
+import { PaymentProviderError } from "../lib/payments.server";
+import { paymentFailureCategorySchema } from "../lib/payment-types";
+import { verifyAndFinalizeFlutterwavePayment } from "../lib/payments.server";
 
 function checkoutRedirect(
   request: Request,
   payment: "pending" | "cancelled" | "failed" | "verification_error",
+  failureCategory?: string,
 ) {
   const url = new URL("/checkout", request.url);
   url.searchParams.set("payment", payment);
+  const parsedCategory = paymentFailureCategorySchema.safeParse(failureCategory);
+  if (parsedCategory.success) url.searchParams.set("reason", parsedCategory.data);
   return new Response(null, { status: 303, headers: { location: url.toString() } });
 }
 
 export function callbackPaymentStatus(status: string): "pending" | "cancelled" | "failed" | null {
   if (status === "pending" || status === "processing") return "pending";
   if (status.includes("cancel") || status === "abandoned") return "cancelled";
-  if (status) return "failed";
+  if (status === "failed" || status === "declined") return "failed";
   return null;
 }
 
@@ -35,15 +36,16 @@ export const Route = createFileRoute("/api/payments/verify")({
 
         if (!transactionId) {
           const paymentStatus = callbackPaymentStatus(status);
-          try {
-            if (txRef && paymentStatus) {
-              await recordFlutterwaveCallbackStatus({ txRef, orderId, status: paymentStatus });
-            }
-          } catch (error) {
-            console.error("Flutterwave callback status update failed", error);
-            return checkoutRedirect(request, "verification_error");
-          }
           return checkoutRedirect(request, paymentStatus ?? "verification_error");
+        }
+
+        if (
+          !txRef ||
+          !/^gsw-[0-9a-f-]{36}$/i.test(txRef) ||
+          !orderId ||
+          !/^[0-9a-f-]{36}$/i.test(orderId)
+        ) {
+          return checkoutRedirect(request, "verification_error");
         }
 
         try {
@@ -52,7 +54,9 @@ export const Route = createFileRoute("/api/payments/verify")({
             expectedTxRef: txRef,
             expectedOrderId: orderId,
           });
-          if (!result.successful) return checkoutRedirect(request, result.status);
+          if (!result.successful) {
+            return checkoutRedirect(request, result.status, result.failureCategory);
+          }
 
           const orderUrl = new URL(`/orders/${result.orderId}`, request.url);
           orderUrl.searchParams.set("token", result.accessToken);

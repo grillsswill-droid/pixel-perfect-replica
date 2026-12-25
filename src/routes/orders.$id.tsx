@@ -58,6 +58,7 @@ function OrderPage() {
     handledPaymentReturn.current = true;
     clearCart();
     window.sessionStorage.removeItem("grill-swill-checkout-request-v1");
+    window.sessionStorage.removeItem("grill-swill-checkout-attempt-v1");
     toast.success("Payment confirmed. Your order is in!");
     void router.navigate({
       to: "/orders/$id",

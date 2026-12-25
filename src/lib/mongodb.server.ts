@@ -10,8 +10,9 @@ import type {
 } from "./menu-types";
 import type { OrderStatus } from "./order-status";
 import { loadLocalServerEnvironment } from "./server-environment.server";
+import type { PaymentAttemptDiagnostic } from "./payment-types";
 
-export type PaymentProvider = "stripe" | "paypal" | "flutterwave";
+export type PaymentProvider = "stripe" | "paypal" | "flutterwave" | "paystack" | "squad";
 export type PaymentStatus =
   | "not_charged"
   | "pending"
@@ -123,6 +124,8 @@ export interface PaymentEventDocument {
   processed_at?: string;
   updated_at: string;
 }
+
+export type PaymentAttemptDocument = PaymentAttemptDiagnostic;
 
 export interface GalleryLikeDocument {
   id: string;
@@ -252,6 +255,21 @@ async function ensureIndexes(db: Db): Promise<void> {
       db
         .collection<MongoDocument<PaymentEventDocument>>("payment_events")
         .createIndex({ created_at: -1 }),
+      db
+        .collection<MongoDocument<PaymentAttemptDocument>>("payment_attempts")
+        .createIndex({ provider: 1, reference: 1 }, { unique: true }),
+      db
+        .collection<MongoDocument<PaymentAttemptDocument>>("payment_attempts")
+        .createIndex(
+          { provider: 1, order_id: 1, request_ids: 1 },
+          { unique: true, partialFilterExpression: { request_ids: { $type: "array" } } },
+        ),
+      db
+        .collection<MongoDocument<PaymentAttemptDocument>>("payment_attempts")
+        .createIndex({ provider: 1, transaction_id: 1 }, { unique: true, sparse: true }),
+      db
+        .collection<MongoDocument<PaymentAttemptDocument>>("payment_attempts")
+        .createIndex({ order_id: 1, created_at: -1 }),
       db
         .collection<MongoDocument<GalleryLikeDocument>>("gallery_likes")
         .createIndex({ gallery_item_id: 1, visitor_hash: 1 }, { unique: true }),

@@ -3,7 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { AnchorHTMLAttributes, ComponentType, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const search = vi.hoisted(() => ({ payment: undefined as string | undefined }));
+const search = vi.hoisted(() => ({
+  payment: undefined as string | undefined,
+  reason: undefined as string | undefined,
+}));
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) => (
@@ -55,6 +58,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   search.payment = undefined;
+  search.reason = undefined;
   const domWindow = (globalThis as typeof globalThis & { jsdom: { window: Window } }).jsdom.window;
   vi.stubGlobal("localStorage", domWindow.localStorage);
   vi.stubGlobal("sessionStorage", domWindow.sessionStorage);
@@ -172,7 +176,7 @@ describe("Checkout payment validation", () => {
   it("summarizes missing details on payment and takes the customer to the field to fix", async () => {
     search.payment = "failed";
     showCheckout();
-    const submit = await screen.findByRole("button", { name: /Continue to Flutterwave/ });
+    const submit = await screen.findByRole("button", { name: /Choose another payment option/ });
     fireEvent.click(submit);
 
     const summary = await screen.findByRole("alert", { name: "Check your details" });
@@ -222,6 +226,78 @@ describe("Checkout payment validation", () => {
     expect(summary).toHaveTextContent("Phone number");
     expect(summary).toHaveTextContent("Enter a valid phone number");
     expect(window.sessionStorage.getItem("grill-swill-checkout-request-v1")).toBeNull();
+    expect(window.sessionStorage.getItem("grill-swill-checkout-attempt-v1")).toBeNull();
+  });
+
+  it("rotates the attempt key only after the server confirms the prior attempt is terminal", async () => {
+    const checkoutRequestId = "00000000-0000-4000-8000-000000000004";
+    const previousAttemptId = "00000000-0000-4000-8000-000000000005";
+    window.sessionStorage.setItem("grill-swill-checkout-request-v1", checkoutRequestId);
+    window.sessionStorage.setItem("grill-swill-checkout-attempt-v1", previousAttemptId);
+    vi.spyOn(window.crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000006");
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          ok: false,
+          error: "This payment attempt has finished. Submit again to start a new payment attempt.",
+          code: "new_attempt_required",
+        },
+        { status: 409 },
+      ),
+    );
+    await openValidPayment();
+    fireEvent.click(screen.getByRole("button", { name: /Continue to Flutterwave/ }));
+
+    await screen.findByText(/This payment attempt has finished/);
+    const requestBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
+      attemptRequestId: string;
+    };
+    expect(requestBody.attemptRequestId).toBe(previousAttemptId);
+    expect(window.sessionStorage.getItem("grill-swill-checkout-attempt-v1")).toBe(
+      "00000000-0000-4000-8000-000000000006",
+    );
+    expect(window.sessionStorage.getItem("grill-swill-checkout-request-v1")).toBeTruthy();
+  });
+
+  it("shows restricted-card guidance without discarding the unpaid-order reference", async () => {
+    const requestId = "00000000-0000-4000-8000-000000000004";
+    window.sessionStorage.setItem("grill-swill-checkout-request-v1", requestId);
+    search.payment = "failed";
+    search.reason = "card_velocity";
+    showCheckout();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Do not retry this card right now.");
+    expect(screen.getByRole("link", { name: "Contact store support" })).toHaveAttribute(
+      "href",
+      "/support",
+    );
+    expect(window.sessionStorage.getItem("grill-swill-checkout-request-v1")).toBe(requestId);
+    expect(
+      await screen.findByRole("button", { name: /Choose another payment option/ }),
+    ).toBeEnabled();
+  });
+
+  it("blocks duplicate Pay clicks while checkout initialization is in flight", async () => {
+    fetchMock.mockReturnValueOnce(new Promise<Response>(() => undefined));
+    await openValidPayment();
+    const submit = screen.getByRole("button", { name: /Continue to Flutterwave/ });
+
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(submit).toBeDisabled();
+  });
+
+  it("does not claim no charge after a checkout network failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    fetchMock.mockRejectedValueOnce(new TypeError("network failure"));
+    await openValidPayment();
+    fireEvent.click(screen.getByRole("button", { name: /Continue to Flutterwave/ }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Don't submit again yet");
+    expect(alert).not.toHaveTextContent("You weren't charged");
   });
 
   it("connects promo guidance to the promo input", async () => {
