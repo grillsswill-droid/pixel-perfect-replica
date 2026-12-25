@@ -368,17 +368,12 @@ function CheckoutPage() {
     event.preventDefault();
     setServerError(null);
     const issues = validateDetails();
-    if (cart.fulfillment === "pickup" && hasLocations && !cart.storeId) {
-      issues.unshift({
-        id: "store",
-        label: "Restaurant",
-        message:
-          cart.fulfillment === "pickup"
-            ? "Choose the restaurant you want to collect from."
-            : "Choose the restaurant that should prepare your delivery.",
-        step: 0,
-        targetId: cart.fulfillment === "pickup" ? "checkout-pickup" : "checkout-delivery",
-      });
+    const selectedStoreId =
+      cart.storeId && stores.some((store) => store.id === cart.storeId)
+        ? cart.storeId
+        : (stores[0]?.id ?? null);
+    if (selectedStoreId && cart.storeId !== selectedStoreId) {
+      cart.setStoreId(selectedStoreId);
     }
     setPaymentIssues(issues);
     if (issues.length > 0) return;
@@ -424,7 +419,7 @@ function CheckoutPage() {
             note: l.note,
           })),
           fulfillment: cart.fulfillment,
-          storeId: cart.storeId,
+          storeId: selectedStoreId,
           address: null,
           promoCode: promoError ? null : promoCode,
           pointsToRedeem: totals.pointsRedeemed,
