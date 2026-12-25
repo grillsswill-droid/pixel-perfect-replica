@@ -5,6 +5,7 @@ import { PaymentConfigurationError } from "../lib/payment-types";
 import {
   PaymentProviderError,
   PaymentRequestError,
+  flutterwaveCredentialMode,
   initializeFlutterwavePayment,
   initializeFlutterwavePaymentSchema,
   validatePublicSiteUrl,
@@ -50,6 +51,22 @@ function providerErrorMessage(error: PaymentProviderError): string {
   }
 }
 
+function flutterwaveRuntimeDiagnostics() {
+  const deploymentEnvironment = process.env["VERCEL_ENV"] ?? "local";
+  const credentialMode = flutterwaveCredentialMode();
+  const expectedMode =
+    deploymentEnvironment === "production"
+      ? "live"
+      : deploymentEnvironment === "preview"
+        ? "test"
+        : null;
+  return {
+    credentialMode,
+    deploymentEnvironment,
+    credentialModeMismatch: expectedMode !== null && credentialMode !== expectedMode,
+  };
+}
+
 export async function handleInitializePaymentRequest(request: Request): Promise<Response> {
   if (!isSameOrigin(request)) return json({ ok: false, error: "Invalid origin." }, 403);
   if (!request.headers.get("content-type")?.includes("application/json")) {
@@ -76,6 +93,11 @@ export async function handleInitializePaymentRequest(request: Request): Promise<
     return json({ ok: true, ...checkout }, checkout.reused ? 200 : 201);
   } catch (error) {
     if (error instanceof ZodError) {
+      console.warn("Flutterwave checkout request validation failed", {
+        invalidFields: [
+          ...new Set(error.issues.map((issue) => issue.path.map(String).join(".") || "request")),
+        ],
+      });
       return json(
         { ok: false, error: error.issues[0]?.message ?? "Check your payment details." },
         400,
@@ -87,8 +109,19 @@ export async function handleInitializePaymentRequest(request: Request): Promise<
     if (error instanceof PaymentConfigurationError) {
       console.error("Flutterwave checkout configuration error", {
         code: error.code,
-        message: error.message,
+        invalidFields: error.invalidFields,
+        ...flutterwaveRuntimeDiagnostics(),
       });
+      if (error.code === "invalid_checkout_data") {
+        return json(
+          {
+            ok: false,
+            error: "We couldn't validate the saved order details. Please refresh and try again.",
+            code: error.code,
+          },
+          500,
+        );
+      }
       return json(
         { ok: false, error: "Flutterwave checkout is not configured yet.", code: error.code },
         503,
@@ -97,7 +130,20 @@ export async function handleInitializePaymentRequest(request: Request): Promise<
     if (error instanceof PaymentProviderError) {
       console.error("Flutterwave checkout provider error", {
         code: error.code,
+        providerStatus: error.providerStatus,
         message: error.message,
+        ...flutterwaveRuntimeDiagnostics(),
+        outboundFields: [
+          "tx_ref",
+          "amount",
+          "currency",
+          "redirect_url",
+          "payment_options",
+          "customer.email",
+          "customer.name",
+          "customer.phonenumber",
+          "meta",
+        ],
       });
       return json({ ok: false, error: providerErrorMessage(error), code: error.code }, 502);
     }

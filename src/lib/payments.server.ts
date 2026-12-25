@@ -85,6 +85,43 @@ const paymentAmountSchema = z
     "Amount must have no more than two decimal places.",
   );
 
+const flutterwaveCheckoutPayloadSchema = z
+  .object({
+    tx_ref: z.string().trim().min(1).max(200),
+    amount: z
+      .string()
+      .regex(/^\d+\.\d{2}$/)
+      .refine((value) => Number(value) >= 1 && Number(value) <= 1_000_000),
+    currency: z.literal("USD"),
+    redirect_url: z
+      .string()
+      .url()
+      .refine((value) => new URL(value).protocol === "https:"),
+    payment_options: z.literal("card"),
+    customer: z
+      .object({
+        email: z.string().trim().email().max(254),
+        name: z.string().trim().min(2).max(80),
+        phonenumber: z.string().trim().regex(PHONE_PATTERN),
+      })
+      .strict(),
+    meta: z
+      .object({
+        order_id: z.string().trim().min(1).max(200),
+        order_number: z.number().int().positive(),
+        expected_amount_cents: z.number().int().positive(),
+        expected_currency: z.literal("USD"),
+      })
+      .strict(),
+    customizations: z
+      .object({
+        title: z.string().trim().min(1).max(80),
+        description: z.string().trim().min(1).max(200),
+      })
+      .strict(),
+  })
+  .strict();
+
 /** JSON body accepted by POST /api/payments/initialize. */
 export const initializeFlutterwavePaymentSchema = z
   .object({
@@ -221,6 +258,7 @@ export class PaymentProviderError extends Error {
   constructor(
     message: string,
     readonly code: PaymentProviderErrorCode = "provider_rejected",
+    readonly providerStatus?: number,
   ) {
     super(message);
   }
@@ -229,6 +267,18 @@ export class PaymentProviderError extends Error {
 export function isFlutterwaveConfigured(): boolean {
   const secretKey = process.env["FLW_SECRET_KEY"]?.trim();
   return Boolean(secretKey && FLUTTERWAVE_SECRET_KEY_PATTERN.test(secretKey));
+}
+
+export function flutterwaveCredentialMode(): "test" | "live" | "unconfigured" | "invalid" {
+  const secretKey = process.env["FLW_SECRET_KEY"]?.trim();
+  if (!secretKey) return "unconfigured";
+  if (secretKey.startsWith("FLWSECK_TEST-") && FLUTTERWAVE_SECRET_KEY_PATTERN.test(secretKey)) {
+    return "test";
+  }
+  if (secretKey.startsWith("FLWSECK-") && FLUTTERWAVE_SECRET_KEY_PATTERN.test(secretKey)) {
+    return "live";
+  }
+  return "invalid";
 }
 
 function requireFlutterwaveSecretKey(): string {
@@ -326,7 +376,7 @@ async function flutterwaveRequest<T>(path: string, init: RequestInit = {}): Prom
 
   if (!response.ok || payload.status !== "success" || payload.data == null) {
     const message = payload.message?.trim() || `Flutterwave request failed (${response.status}).`;
-    throw new PaymentProviderError(message, "provider_rejected");
+    throw new PaymentProviderError(message, "provider_rejected", response.status);
   }
   return payload.data;
 }
@@ -382,38 +432,52 @@ function countOrderItems(order: OrderDocument): number {
 }
 
 export async function createFlutterwaveCheckout(order: OrderDocument): Promise<ProviderCheckout> {
-  if (!order.payment_reference || !order.customer_email) {
-    throw new PaymentConfigurationError("The pending order is missing Flutterwave checkout data.");
-  }
-
   const origin = await resolvePublicOrigin();
   const redirectUrl = new URL("/api/payments/verify", origin);
   redirectUrl.searchParams.set("order_id", order.id);
 
+  const candidatePayload = {
+    tx_ref: order.payment_reference,
+    amount:
+      Number.isSafeInteger(order.total_cents) && order.total_cents >= 0
+        ? centsToDecimal(order.total_cents)
+        : "",
+    currency: order.currency,
+    redirect_url: redirectUrl.toString(),
+    payment_options: "card",
+    customer: {
+      email: order.customer_email,
+      name: order.customer_name,
+      phonenumber: order.customer_phone,
+    },
+    meta: {
+      order_id: order.id,
+      order_number: order.order_number,
+      expected_amount_cents: order.total_cents,
+      expected_currency: order.currency,
+    },
+    customizations: {
+      title: "Grill & Swill",
+      description: `Order #${order.order_number} · ${countOrderItems(order)} item${countOrderItems(order) === 1 ? "" : "s"}`,
+    },
+  };
+  const parsedPayload = flutterwaveCheckoutPayloadSchema.safeParse(candidatePayload);
+  if (!parsedPayload.success) {
+    const invalidFields = [
+      ...new Set(
+        parsedPayload.error.issues.map((issue) => issue.path.map(String).join(".") || "request"),
+      ),
+    ];
+    throw new PaymentConfigurationError(
+      "The pending order has missing or invalid Flutterwave checkout fields.",
+      "invalid_checkout_data",
+      invalidFields,
+    );
+  }
+
   const data = await flutterwaveRequest<{ link?: string }>("/payments", {
     method: "POST",
-    body: JSON.stringify({
-      tx_ref: order.payment_reference,
-      amount: centsToDecimal(order.total_cents),
-      currency: order.currency,
-      redirect_url: redirectUrl.toString(),
-      payment_options: "card",
-      customer: {
-        email: order.customer_email,
-        name: order.customer_name,
-        phonenumber: order.customer_phone ?? "",
-      },
-      meta: {
-        order_id: order.id,
-        order_number: order.order_number,
-        expected_amount_cents: order.total_cents,
-        expected_currency: order.currency,
-      },
-      customizations: {
-        title: "Grill & Swill",
-        description: `Order #${order.order_number} · ${countOrderItems(order)} item${countOrderItems(order) === 1 ? "" : "s"}`,
-      },
-    }),
+    body: JSON.stringify(parsedPayload.data),
   });
 
   if (!data.link) {
@@ -424,7 +488,7 @@ export async function createFlutterwaveCheckout(order: OrderDocument): Promise<P
   }
   return {
     provider: "flutterwave",
-    reference: order.payment_reference,
+    reference: parsedPayload.data.tx_ref,
     checkoutUrl: validateFlutterwaveCheckoutUrl(data.link),
     expiresAt: new Date(Date.now() + FLUTTERWAVE_CHECKOUT_SESSION_MINUTES * 60_000).toISOString(),
   };

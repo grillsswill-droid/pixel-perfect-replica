@@ -4,6 +4,7 @@ import {
   PaymentProviderError,
   assertFlutterwaveTransactionMatchesOrder,
   createFlutterwaveCheckout,
+  flutterwaveCredentialMode,
   flutterwaveWebhookEventId,
   initializeFlutterwavePaymentSchema,
   paymentOutcome,
@@ -238,7 +239,11 @@ describe("Flutterwave initialization API route", () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(logMock).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ code, message: expect.any(String) }),
+      expect.objectContaining({
+        code,
+        credentialMode: secretKey ? "invalid" : "unconfigured",
+        deploymentEnvironment: "local",
+      }),
     );
     if (secretKey) expect(JSON.stringify(logMock.mock.calls)).not.toContain(secretKey);
   });
@@ -315,6 +320,19 @@ describe("Flutterwave webhook verification", () => {
   });
 });
 
+describe("Flutterwave credential mode diagnostics", () => {
+  it.each([
+    ["test", "FLWSECK_TEST-unit-test-X"],
+    ["live", "FLWSECK-live-unit-test-X"],
+    ["invalid", "FLWPUBK_TEST-unit-test-X"],
+    ["unconfigured", undefined],
+  ] as const)("reports %s without exposing the configured key", (mode, secretKey) => {
+    vi.stubEnv("FLW_SECRET_KEY", secretKey);
+
+    expect(flutterwaveCredentialMode()).toBe(mode);
+  });
+});
+
 describe("Flutterwave Standard checkout", () => {
   it.each([
     { mode: "test", secretKey: "FLWSECK_TEST-unit-test-X" },
@@ -361,6 +379,44 @@ describe("Flutterwave Standard checkout", () => {
     expect(body).not.toHaveProperty("configurations");
   });
 
+  it.each([
+    {
+      label: "phone number",
+      order: { ...paymentOrder, customer_phone: "" },
+      invalidField: "customer.phonenumber",
+    },
+    {
+      label: "email",
+      order: { ...paymentOrder, customer_email: "" },
+      invalidField: "customer.email",
+    },
+    {
+      label: "transaction reference",
+      order: { ...paymentOrder, payment_reference: "" },
+      invalidField: "tx_ref",
+    },
+    {
+      label: "sub-minimum amount",
+      order: { ...paymentOrder, total_cents: 54 },
+      invalidField: "amount",
+    },
+  ])(
+    "rejects a missing or invalid $label before contacting Flutterwave",
+    async ({ order, invalidField }) => {
+      vi.stubEnv("FLW_SECRET_KEY", "FLWSECK_TEST-unit-test-X");
+      vi.stubEnv("PUBLIC_SITE_URL", "https://grillandswill.vercel.app");
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(createFlutterwaveCheckout(order)).rejects.toMatchObject({
+        name: "PaymentConfigurationError",
+        code: "invalid_checkout_data",
+        invalidFields: [invalidField],
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("rejects provider failures and unexpected development checkout domains", async () => {
     vi.stubEnv("FLW_SECRET_KEY", "FLWSECK_TEST-unit-test-X");
     vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
@@ -377,6 +433,7 @@ describe("Flutterwave Standard checkout", () => {
     );
     await expect(createFlutterwaveCheckout(paymentOrder)).rejects.toMatchObject({
       code: "provider_rejected",
+      providerStatus: 401,
     });
 
     vi.stubGlobal(

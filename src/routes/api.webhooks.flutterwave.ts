@@ -36,11 +36,20 @@ export const Route = createFileRoute("/api/webhooks/flutterwave")({
     handlers: {
       POST: async ({ request }) => {
         try {
-          if (!verifyFlutterwaveWebhookHash(request.headers.get("verif-hash"))) {
+          const receivedHash = request.headers.get("verif-hash");
+          if (!verifyFlutterwaveWebhookHash(receivedHash)) {
+            console.warn("Flutterwave webhook signature rejected", {
+              receivedHashPresent: Boolean(receivedHash),
+              deploymentEnvironment: process.env["VERCEL_ENV"] ?? "local",
+            });
             return json({ received: false, error: "Invalid webhook signature." }, 401);
           }
         } catch (error) {
           if (error instanceof PaymentConfigurationError) {
+            console.error("Flutterwave webhook configuration error", {
+              code: error.code,
+              deploymentEnvironment: process.env["VERCEL_ENV"] ?? "local",
+            });
             return json({ received: false, error: "Webhook verification is not configured." }, 503);
           }
           throw error;

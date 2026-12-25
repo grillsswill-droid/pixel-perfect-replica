@@ -105,13 +105,15 @@ reusing a stored link after 30 minutes. A stale, expired, or unexpected link
 (including a `dev-flutterwave.com` URL) is not reused; the server starts a new attempt with a
 new transaction reference instead.
 
-Set the Flutterwave redirect/callback URL to the app-generated
-`/api/payments/verify` URL by configuring `PUBLIC_SITE_URL` to the deployed HTTPS
-origin. In the Flutterwave dashboard mode matching the configured secret key
-(Live or Test), configure the webhook URL as:
+Set `PUBLIC_SITE_URL` to the deployed HTTPS origin so the redirect URL is
+generated as `/api/payments/verify`. For this Vercel deployment, use
+`https://grillandswill.vercel.app` (without a path). In the Flutterwave
+dashboard mode matching the configured secret key (Live or Test), set the
+webhook URL to the application route below; the site root alone does not run
+the webhook handler:
 
 ```text
-https://your-domain.example/api/webhooks/flutterwave
+https://grillandswill.vercel.app/api/webhooks/flutterwave
 ```
 
 Set the same random secret hash in that dashboard mode and `FLW_SECRET_HASH`.
