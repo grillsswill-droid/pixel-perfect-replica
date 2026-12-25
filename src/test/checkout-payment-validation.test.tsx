@@ -113,6 +113,10 @@ function fillValidDetails() {
   change("Full name", "Pat Customer");
   change("Phone", "+1 512 555 0100");
   change("Email", "pat@example.com");
+  change("Street address", "123 Main Street");
+  change("City", "Austin");
+  change("State", "TX");
+  change("ZIP", "78701");
 }
 
 async function openValidPayment() {
@@ -123,51 +127,6 @@ async function openValidPayment() {
 }
 
 describe("Checkout payment validation", () => {
-  it("automatically submits with the first restaurant instead of blocking checkout", async () => {
-    window.localStorage.setItem(
-      "grill-swill-cart-v1",
-      JSON.stringify({ lines: [line], fulfillment: "pickup", storeId: null }),
-    );
-    client.setQueryData(
-      ["stores"],
-      [
-        {
-          id: "00000000-0000-4000-8000-000000000012",
-          name: "Configured grill",
-          address: "123 Test Street",
-          city: "Austin",
-          state: "TX",
-          zip: "78701",
-          phone: "5125550100",
-          lat: 0,
-          lng: 0,
-          hours: "Daily 10am–8pm",
-          features: [],
-        },
-      ],
-    );
-
-    showCheckout();
-    const continueButton = await screen.findByRole("button", { name: "Continue" });
-    await waitFor(() => expect(continueButton).toBeEnabled());
-    fireEvent.click(continueButton);
-    await screen.findByRole("heading", { name: "Who's picking up?" });
-    change("Name for the order", "Pat Customer");
-    change("Phone", "+1 512 555 0100");
-    change("Email", "pat@example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
-    await screen.findByRole("heading", { name: "Payment" });
-    fireEvent.click(screen.getByRole("button", { name: /Continue to Flutterwave/ }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const request = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
-      storeId: string;
-      fulfillment: string;
-    };
-    expect(request.fulfillment).toBe("pickup");
-    expect(request.storeId).toBe("00000000-0000-4000-8000-000000000012");
-  });
-
   it("shows specific inline guidance and focuses the first invalid detail", async () => {
     await openDetails();
     fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));

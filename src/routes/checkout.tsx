@@ -10,23 +10,29 @@ import {
   CreditCard,
   Gift,
   Lock,
-  MapPin,
   Pencil,
   ShoppingBag,
-  Store as StoreIcon,
   Tag,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { z } from "zod";
 
 import { Field } from "@/components/site/field";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/hooks/use-cart";
 import { useGuestId } from "@/hooks/use-guest";
-import { useStorefrontLocations } from "@/hooks/use-storefront-locations";
 import { getCheckoutConfiguration } from "@/lib/admin.functions";
 import { foodImage } from "@/lib/food-images";
 import { guestRewardsQuery } from "@/lib/order-queries";
+import { deliveryAddressSchema, type DeliveryAddress } from "@/lib/orders.functions";
 import {
   DELIVERY_FEE_CENTS,
   FREE_DELIVERY_THRESHOLD_CENTS,
@@ -66,6 +72,18 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[\d\s()+.-]{10,20}$/;
 const STEPS = ["Where", "Details", "Pay"] as const;
+const ADDRESS_KEY = "grill-swill-address-v1";
+
+const EMPTY_ADDRESS: DeliveryAddress = {
+  name: "",
+  street: "",
+  unit: "",
+  city: "",
+  state: "",
+  zip: "",
+  phone: "",
+  instructions: "",
+};
 
 type CheckoutIssue = {
   id: string;
@@ -140,15 +158,6 @@ function paymentIssueFromServerMessage(message: string): CheckoutIssue | null {
       targetId: "checkout-street",
     };
   }
-  if (normalized.includes("pickup location") || normalized.includes("store")) {
-    return {
-      id: "store",
-      label: "Restaurant",
-      message: "Choose the restaurant you want to collect from.",
-      step: 0,
-      targetId: "checkout-pickup",
-    };
-  }
   return null;
 }
 
@@ -156,7 +165,6 @@ function CheckoutPage() {
   const cart = useCart();
   const guestId = useGuestId();
   const { payment } = Route.useSearch();
-  const { stores, hasLocations, isPending: locationsPending } = useStorefrontLocations();
   const { data: rewards } = useQuery(guestRewardsQuery(guestId));
   const { data: checkoutConfiguration } = useQuery({
     queryKey: ["checkout-configuration"],
@@ -169,10 +177,10 @@ function CheckoutPage() {
   const checkoutRef = useRef<HTMLDivElement | null>(null);
 
   const [step, setStep] = useState(0);
-  const [pickupName, setPickupName] = useState("");
-  const [pickupError, setPickupError] = useState<string>();
-  const [pickupPhone, setPickupPhone] = useState("");
-  const [pickupPhoneError, setPickupPhoneError] = useState<string>();
+  const [address, setAddress] = useState<DeliveryAddress>(EMPTY_ADDRESS);
+  const [addressErrors, setAddressErrors] = useState<
+    Partial<Record<keyof DeliveryAddress, string>>
+  >({});
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string>();
   const [promoInput, setPromoInput] = useState("");
@@ -184,14 +192,16 @@ function CheckoutPage() {
 
   useEffect(() => {
     try {
+      const savedAddress = window.localStorage.getItem(ADDRESS_KEY);
+      if (savedAddress) {
+        setAddress({ ...EMPTY_ADDRESS, ...(JSON.parse(savedAddress) as Partial<DeliveryAddress>) });
+      }
       const savedContact = window.localStorage.getItem(CONTACT_KEY);
       if (savedContact) {
         const parsed = JSON.parse(savedContact) as {
-          name?: unknown;
           email?: unknown;
           phone?: unknown;
         };
-        if (typeof parsed.name === "string") setPickupName(parsed.name);
         if (typeof parsed.email === "string") setEmail(parsed.email);
         if (typeof parsed.phone === "string") setPickupPhone(parsed.phone);
       }
@@ -199,6 +209,10 @@ function CheckoutPage() {
       /* ignore */
     }
   }, []);
+
+  useEffect(() => {
+    if (cart.fulfillment !== "delivery") cart.setFulfillment("delivery");
+  }, [cart.fulfillment, cart.setFulfillment]);
 
   useEffect(() => {
     if (!payment) return;
@@ -288,7 +302,6 @@ function CheckoutPage() {
     );
   }
 
-  const store = stores.find((s) => s.id === cart.storeId);
   const maxPoints = totals
     ? Math.min(
         availablePoints,
@@ -315,77 +328,58 @@ function CheckoutPage() {
       });
     }
 
-    if (cart.fulfillment === "pickup" || cart.fulfillment === "delivery") {
-      const validName = pickupName.trim().length >= 2 && pickupName.trim().length <= 80;
-      const validPhone = PHONE_PATTERN.test(pickupPhone.trim());
-      const nameMessage = pickupName.trim()
-        ? "Enter the recipient name using 2–80 characters."
-        : cart.fulfillment === "pickup"
-          ? "Enter the name we should call at the counter."
-          : "Enter the recipient's full name.";
-      const phoneMessage = pickupPhone.trim()
-        ? "Enter a valid phone number, for example +1 512 555 0100."
-        : "Enter a phone number so the restaurant can reach you.";
-      setPickupError(validName ? undefined : nameMessage);
-      setPickupPhoneError(validPhone ? undefined : phoneMessage);
-      if (!validName) {
+    const result = deliveryAddressSchema.safeParse(address);
+    const nextAddressErrors: Partial<Record<keyof DeliveryAddress, string>> = {};
+    if (!result.success) {
+      for (const error of result.error.issues) {
+        const key = error.path[0] as keyof DeliveryAddress;
+        if (nextAddressErrors[key]) continue;
+        const message = error.message;
+        nextAddressErrors[key] = message;
         issues.push({
-          id: "name",
-          label: "Pickup name",
-          message: nameMessage,
+          id: key,
+          label: key === "zip" ? "ZIP code" : key.charAt(0).toUpperCase() + key.slice(1),
+          message,
           step: 1,
-          targetId: "checkout-name",
+          targetId: `checkout-${key}`,
         });
       }
-      if (!validPhone) {
-        issues.push({
-          id: "phone",
-          label: "Phone number",
-          message: phoneMessage,
-          step: 1,
-          targetId: "checkout-phone",
-        });
-      }
-      if (issues.length > 0) return issues;
-      setEmail(normalizedEmail);
-      window.localStorage.setItem(
-        CONTACT_KEY,
-        JSON.stringify({
-          name: pickupName.trim(),
-          email: normalizedEmail,
-          phone: pickupPhone.trim(),
-        }),
-      );
-      return [];
     }
+    setAddressErrors(nextAddressErrors);
+    if (issues.length > 0 || !result.success) return issues;
+    setAddress(result.data);
+    setEmail(normalizedEmail);
+    window.localStorage.setItem(ADDRESS_KEY, JSON.stringify(result.data));
+    window.localStorage.setItem(
+      CONTACT_KEY,
+      JSON.stringify({ email: normalizedEmail, phone: result.data.phone }),
+    );
+    return [];
   }
 
   function clearPaymentIssue(targetId: string) {
     setPaymentIssues((current) => current.filter((issue) => issue.targetId !== targetId));
   }
 
+  function clearAddressError(key: keyof DeliveryAddress) {
+    setAddressErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    clearPaymentIssue(`checkout-${key}`);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setServerError(null);
     const issues = validateDetails();
-    const selectedStoreId =
-      cart.storeId && stores.some((store) => store.id === cart.storeId)
-        ? cart.storeId
-        : (stores[0]?.id ?? null);
-    if (selectedStoreId && cart.storeId !== selectedStoreId) {
-      cart.setStoreId(selectedStoreId);
-    }
     setPaymentIssues(issues);
     if (issues.length > 0) return;
     if (!guestId) {
       setServerError(
         "We couldn't prepare this browser for secure checkout. Refresh the page and try again—your bag will stay saved.",
-      );
-      return;
-    }
-    if (locationsPending) {
-      setServerError(
-        "We're still checking restaurant availability. Please wait a moment, then try again.",
       );
       return;
     }
@@ -403,8 +397,8 @@ function CheckoutPage() {
     window.sessionStorage.setItem(CHECKOUT_REQUEST_KEY, checkoutRequestId);
     setPlacing(true);
     try {
-      const customerName = pickupName.trim();
-      const customerPhone = pickupPhone.trim();
+      const customerName = address.name.trim();
+      const customerPhone = address.phone.trim();
       const response = await fetch("/api/payments/initialize", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -419,8 +413,8 @@ function CheckoutPage() {
             note: l.note,
           })),
           fulfillment: cart.fulfillment,
-          storeId: selectedStoreId,
-          address: null,
+          storeId: null,
+          address,
           promoCode: promoError ? null : promoCode,
           pointsToRedeem: totals.pointsRedeemed,
           email: email.trim().toLowerCase(),
@@ -571,196 +565,109 @@ function CheckoutPage() {
             >
               {step === 0 && (
                 <Panel title="How do you want it?">
-                  <div className={cn("grid gap-3", hasLocations && "sm:grid-cols-2")}>
-                    {(hasLocations
-                      ? (["delivery", "pickup"] as const)
-                      : (["delivery"] as const)
-                    ).map((f) => (
-                      <button
-                        key={f}
-                        id={`checkout-${f}`}
-                        type="button"
-                        aria-pressed={cart.fulfillment === f}
-                        onClick={() => cart.setFulfillment(f)}
-                        className={cn(
-                          "flex items-center gap-4 rounded-2xl border-2 bg-card p-5 text-left transition active:scale-[0.98]",
-                          cart.fulfillment === f
-                            ? "border-primary shadow-chunky"
-                            : "border-transparent hover:border-border",
-                        )}
-                      >
-                        <span className="grid h-12 w-12 place-items-center rounded-full bg-muted text-primary">
-                          {f === "delivery" ? (
-                            <Bike className="h-6 w-6" />
-                          ) : (
-                            <StoreIcon className="h-6 w-6" />
+                  <div className="grid gap-3">
+                    <div className="flex items-center gap-4 rounded-2xl border-2 border-primary bg-card p-5 shadow-chunky">
+                      <span className="grid h-12 w-12 place-items-center rounded-full bg-muted text-primary">
+                        <Bike className="h-6 w-6" />
+                      </span>
+                      <span>
+                        <span className="block font-display text-lg font-black uppercase">
+                          Delivery
+                        </span>
+                        <span className="text-sm text-muted-foreground">
+                          ~30 min · free over{" "}
+                          {formatMoney(
+                            checkoutConfiguration?.freeDeliveryThresholdCents ??
+                              FREE_DELIVERY_THRESHOLD_CENTS,
                           )}
                         </span>
-                        <span>
-                          <span className="block font-display text-lg font-black uppercase">
-                            {f}
-                          </span>
-                          <span className="text-sm text-muted-foreground">
-                            {f === "delivery"
-                              ? `~30 min · free over ${formatMoney(checkoutConfiguration?.freeDeliveryThresholdCents ?? FREE_DELIVERY_THRESHOLD_CENTS)}`
-                              : "~15 min · always free"}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
+                      </span>
+                    </div>
                   </div>
-                  {hasLocations ? (
-                    <>
-                      <h3 className="mt-8 font-display text-sm font-black tracking-wider uppercase">
-                        {cart.fulfillment === "delivery" ? "Delivering from" : "Pick up at"}
-                      </h3>
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                        {stores.map((s) => (
-                          <button
-                            key={s.id}
-                            id={`checkout-store-${s.id}`}
-                            type="button"
-                            aria-pressed={cart.storeId === s.id}
-                            onClick={() => cart.setStoreId(s.id)}
-                            className={cn(
-                              "rounded-2xl border-2 bg-card p-4 text-left transition",
-                              cart.storeId === s.id
-                                ? "border-primary"
-                                : "border-transparent hover:border-border",
-                            )}
-                          >
-                            <span className="flex items-center gap-2 font-bold">
-                              <MapPin className="h-4 w-4 text-primary" /> {s.name}
-                            </span>
-                            <span className="mt-1 block text-sm text-muted-foreground">
-                              {s.address}, {s.city}
-                            </span>
-                            <span className="mt-0.5 block text-xs text-muted-foreground">
-                              {s.hours}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  ) : null}
-                  <NextButton
-                    disabled={locationsPending || (hasLocations && !cart.storeId)}
-                    onClick={() => goToStep(1)}
-                  >
-                    Continue
-                  </NextButton>
+                  <NextButton onClick={() => goToStep(1)}>Continue</NextButton>
                 </Panel>
               )}
 
               {step === 1 && (
-                <Panel
-                  title={
-                    cart.fulfillment === "delivery"
-                      ? "Where should we bring it?"
-                      : "Who's picking up?"
-                  }
-                >
-                  {cart.fulfillment === "delivery" ? (
-                    <div className="max-w-sm space-y-4">
-                      <Field
-                        id="checkout-name"
-                        label="Full name"
-                        autoComplete="name"
-                        value={pickupName}
-                        onChange={(event) => {
-                          setPickupName(event.target.value);
-                          setPickupError(undefined);
-                          clearPaymentIssue("checkout-name");
-                        }}
-                        error={pickupError}
-                      />
-                      <Field
-                        id="checkout-phone"
-                        label="Phone"
-                        type="tel"
-                        autoComplete="tel"
-                        inputMode="tel"
-                        value={pickupPhone}
-                        onChange={(event) => {
-                          setPickupPhone(event.target.value);
-                          setPickupPhoneError(undefined);
-                          clearPaymentIssue("checkout-phone");
-                        }}
-                        error={pickupPhoneError}
-                      />
-                      <Field
-                        id="checkout-email"
-                        label="Email"
-                        type="email"
-                        autoComplete="email"
-                        inputMode="email"
-                        className="sm:col-span-6"
-                        value={email}
-                        onChange={(event) => {
-                          setEmail(event.target.value);
-                          setEmailError(undefined);
-                          clearPaymentIssue("checkout-email");
-                        }}
-                        error={emailError}
-                        hint="Flutterwave sends the payment receipt to this email."
-                      />
-                    </div>
-                  ) : (
-                    <div className="max-w-sm space-y-4">
-                      <Field
-                        id="checkout-name"
-                        label="Name for the order"
-                        autoComplete="name"
-                        value={pickupName}
-                        onChange={(event) => {
-                          setPickupName(event.target.value);
-                          setPickupError(undefined);
-                          clearPaymentIssue("checkout-name");
-                        }}
-                        error={pickupError}
-                        hint="We'll call this name at the counter."
-                      />
-                      <Field
-                        id="checkout-phone"
-                        label="Phone"
-                        type="tel"
-                        autoComplete="tel"
-                        inputMode="tel"
-                        value={pickupPhone}
-                        onChange={(event) => {
-                          setPickupPhone(event.target.value);
-                          setPickupPhoneError(undefined);
-                          clearPaymentIssue("checkout-phone");
-                        }}
-                        error={pickupPhoneError}
-                      />
-                      <Field
-                        id="checkout-email"
-                        label="Email"
-                        type="email"
-                        inputMode="email"
-                        autoComplete="email"
-                        value={email}
-                        onChange={(event) => {
-                          setEmail(event.target.value);
-                          setEmailError(undefined);
-                          clearPaymentIssue("checkout-email");
-                        }}
-                        error={emailError}
-                        hint="Flutterwave sends the payment receipt to this email."
-                      />
-                      {store && (
-                        <p className="flex items-start gap-2 rounded-2xl bg-card p-4 text-sm">
-                          <StoreIcon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                          <span>
-                            <b>{store.name}</b>
-                            <br />
-                            {store.address}, {store.city}, {store.state} · {store.phone}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-                  )}
+                <Panel title="Where should we bring it?">
+                  <div className="grid gap-4 sm:grid-cols-6">
+                    <AddrField
+                      k="name"
+                      label="Full name"
+                      autoComplete="name"
+                      className="sm:col-span-3"
+                      {...{ address, setAddress, addressErrors, clearAddressError }}
+                    />
+                    <AddrField
+                      k="phone"
+                      label="Phone"
+                      type="tel"
+                      autoComplete="tel"
+                      className="sm:col-span-3"
+                      {...{ address, setAddress, addressErrors, clearAddressError }}
+                    />
+                    <Field
+                      id="checkout-email"
+                      label="Email"
+                      type="email"
+                      autoComplete="email"
+                      inputMode="email"
+                      className="sm:col-span-6"
+                      value={email}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        setEmailError(undefined);
+                        clearPaymentIssue("checkout-email");
+                      }}
+                      error={emailError}
+                      hint="Flutterwave sends the payment receipt to this address."
+                    />
+                    <AddrField
+                      k="street"
+                      label="Street address"
+                      autoComplete="address-line1"
+                      className="sm:col-span-4"
+                      {...{ address, setAddress, addressErrors, clearAddressError }}
+                    />
+                    <AddrField
+                      k="unit"
+                      label="Apt / unit"
+                      autoComplete="address-line2"
+                      className="sm:col-span-2"
+                      {...{ address, setAddress, addressErrors, clearAddressError }}
+                    />
+                    <AddrField
+                      k="city"
+                      label="City"
+                      autoComplete="address-level2"
+                      className="sm:col-span-3"
+                      {...{ address, setAddress, addressErrors, clearAddressError }}
+                    />
+                    <AddrField
+                      k="state"
+                      label="State"
+                      autoComplete="address-level1"
+                      maxLength={2}
+                      placeholder="TX"
+                      className="sm:col-span-1"
+                      {...{ address, setAddress, addressErrors, clearAddressError }}
+                    />
+                    <AddrField
+                      k="zip"
+                      label="ZIP"
+                      autoComplete="postal-code"
+                      inputMode="numeric"
+                      className="sm:col-span-2"
+                      {...{ address, setAddress, addressErrors, clearAddressError }}
+                    />
+                    <AddrField
+                      k="instructions"
+                      label="Delivery notes (optional)"
+                      placeholder="Gate code, leave at door…"
+                      className="sm:col-span-6"
+                      {...{ address, setAddress, addressErrors, clearAddressError }}
+                    />
+                  </div>
                   <NextButton onClick={continueToPayment}>Continue to payment</NextButton>
                 </Panel>
               )}
@@ -787,21 +694,24 @@ function CheckoutPage() {
                         <div className="grid grid-cols-[4.5rem_1fr] gap-3">
                           <dt className="font-semibold text-muted-foreground">Contact</dt>
                           <dd className="min-w-0 break-words font-semibold">
-                            {pickupName}
+                            {address.name}
                             <br />
-                            <span className="font-normal text-muted-foreground">{pickupPhone}</span>
+                            <span className="font-normal text-muted-foreground">
+                              {address.phone}
+                            </span>
                             <br />
                             <span className="font-normal text-muted-foreground">{email}</span>
                           </dd>
                         </div>
                         <div className="grid grid-cols-[4.5rem_1fr] gap-3">
-                          <dt className="font-semibold text-muted-foreground">
-                            {cart.fulfillment === "delivery" ? "Deliver to" : "Pick up"}
-                          </dt>
+                          <dt className="font-semibold text-muted-foreground">Deliver to</dt>
                           <dd className="min-w-0 break-words font-semibold">
-                            {cart.fulfillment === "delivery"
-                              ? (store?.name ?? "Delivery")
-                              : (store?.name ?? "Choose a pickup restaurant")}
+                            {address.street}
+                            {address.unit ? `, ${address.unit}` : ""}
+                            <br />
+                            <span className="font-normal text-muted-foreground">
+                              {address.city}, {address.state} {address.zip}
+                            </span>
                           </dd>
                         </div>
                       </dl>
@@ -1104,6 +1014,37 @@ function CheckoutPage() {
         </aside>
       </div>
     </div>
+  );
+}
+
+function AddrField({
+  k,
+  label,
+  address,
+  setAddress,
+  addressErrors,
+  clearAddressError,
+  ...props
+}: {
+  k: keyof DeliveryAddress;
+  label: string;
+  address: DeliveryAddress;
+  setAddress: (fn: (address: DeliveryAddress) => DeliveryAddress) => void;
+  addressErrors: Partial<Record<keyof DeliveryAddress, string>>;
+  clearAddressError: (key: keyof DeliveryAddress) => void;
+} & Omit<ComponentProps<typeof Field>, "label">) {
+  return (
+    <Field
+      id={`checkout-${k}`}
+      label={label}
+      value={address[k] ?? ""}
+      onChange={(event) => {
+        setAddress((current) => ({ ...current, [k]: event.target.value }));
+        clearAddressError(k);
+      }}
+      error={addressErrors[k]}
+      {...props}
+    />
   );
 }
 

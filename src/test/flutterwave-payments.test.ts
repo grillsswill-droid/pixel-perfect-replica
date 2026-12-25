@@ -110,7 +110,7 @@ describe("Flutterwave payment request validation", () => {
         storeId: null,
         address: null,
       }).success,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       initializeFlutterwavePaymentSchema.safeParse({
         ...validPayment,
