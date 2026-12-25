@@ -2765,6 +2765,7 @@ function SettingsPanel({
   const [threshold, setThreshold] = useState(
     (data.settings.free_delivery_threshold_cents / 100).toFixed(2),
   );
+  const [taxRate, setTaxRate] = useState((data.settings.tax_rate * 100).toFixed(2));
   const [pointsPerDollar, setPointsPerDollar] = useState(String(data.settings.points_per_dollar));
   const [pointsPerDollarRedeemed, setPointsPerDollarRedeemed] = useState(
     String(data.settings.points_per_dollar_redeemed),
@@ -2779,6 +2780,7 @@ function SettingsPanel({
         .object({
           delivery_fee_cents: z.number(),
           free_delivery_threshold_cents: z.number(),
+          tax_rate: z.number(),
           points_per_dollar: z.number(),
           points_per_dollar_redeemed: z.number(),
           reward_tiers: z.array(
@@ -2813,6 +2815,7 @@ function SettingsPanel({
   useEffect(() => {
     setDeliveryFee((parsedSettings.delivery_fee_cents / 100).toFixed(2));
     setThreshold((parsedSettings.free_delivery_threshold_cents / 100).toFixed(2));
+    setTaxRate((parsedSettings.tax_rate * 100).toFixed(2));
     setPointsPerDollar(String(parsedSettings.points_per_dollar));
     setPointsPerDollarRedeemed(String(parsedSettings.points_per_dollar_redeemed));
     setRewardTiers(parsedSettings.reward_tiers);
@@ -2823,7 +2826,7 @@ function SettingsPanel({
   return (
     <Panel
       title="Store settings"
-      description="Delivery pricing is applied by the server at checkout. Business hours and reward configuration are published operational details."
+      description="Delivery pricing and the tax rate are applied by the server at checkout. Business hours and reward configuration are published operational details."
     >
       <form
         className="space-y-6"
@@ -2835,6 +2838,7 @@ function SettingsPanel({
                 data: {
                   delivery_fee_cents: Math.round(Number(deliveryFee) * 100),
                   free_delivery_threshold_cents: Math.round(Number(threshold) * 100),
+                  tax_rate: Number(taxRate) / 100,
                   points_per_dollar: Number(pointsPerDollar),
                   points_per_dollar_redeemed: Number(pointsPerDollarRedeemed),
                   reward_tiers: rewardTiers.map((tier) => ({
@@ -2850,7 +2854,7 @@ function SettingsPanel({
           );
         }}
       >
-        <div className="grid max-w-3xl gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid max-w-5xl gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <TextInput
             label="Delivery fee ($)"
             type="number"
@@ -2867,6 +2871,16 @@ function SettingsPanel({
             step="0.01"
             value={threshold}
             onChange={setThreshold}
+            required
+          />
+          <TextInput
+            label="Tax rate (%)"
+            type="number"
+            min="0"
+            max="100"
+            step="0.01"
+            value={taxRate}
+            onChange={setTaxRate}
             required
           />
           <TextInput

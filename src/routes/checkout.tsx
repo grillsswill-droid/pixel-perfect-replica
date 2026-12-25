@@ -33,12 +33,14 @@ import { getCheckoutConfiguration } from "@/lib/admin.functions";
 import { foodImage } from "@/lib/food-images";
 import { guestRewardsQuery } from "@/lib/order-queries";
 import { deliveryAddressSchema, type DeliveryAddress } from "@/lib/orders.functions";
+import { MINIMUM_FLUTTERWAVE_PAYMENT_CENTS } from "@/lib/payment-types";
 import {
   DELIVERY_FEE_CENTS,
   FREE_DELIVERY_THRESHOLD_CENTS,
   PROMOS,
   PricingError,
   REDEEM_STEP,
+  TAX_RATE,
   computeTotals,
   formatMoney,
   type Totals,
@@ -203,7 +205,10 @@ function CheckoutPage() {
           phone?: unknown;
         };
         if (typeof parsed.email === "string") setEmail(parsed.email);
-        if (typeof parsed.phone === "string") setPickupPhone(parsed.phone);
+        if (typeof parsed.phone === "string") {
+          const phone = parsed.phone;
+          setAddress((current) => ({ ...current, phone }));
+        }
       }
     } catch {
       /* ignore */
@@ -264,6 +269,7 @@ function CheckoutPage() {
       deliveryFeeCents: checkoutConfiguration?.deliveryFeeCents ?? DELIVERY_FEE_CENTS,
       freeDeliveryThresholdCents:
         checkoutConfiguration?.freeDeliveryThresholdCents ?? FREE_DELIVERY_THRESHOLD_CENTS,
+      taxRate: checkoutConfiguration?.taxRate ?? TAX_RATE,
       pointsPerDollar: checkoutConfiguration?.pointsPerDollar,
       pointsPerDollarRedeemed: checkoutConfiguration?.pointsPerDollarRedeemed,
     };
@@ -309,6 +315,9 @@ function CheckoutPage() {
       )
     : 0;
   const maxRedeem = maxPoints - (maxPoints % REDEEM_STEP);
+  const taxRatePercent = ((checkoutConfiguration?.taxRate ?? TAX_RATE) * 100)
+    .toFixed(2)
+    .replace(/\.?0+$/, "");
 
   function validateDetails(): CheckoutIssue[] {
     const issues: CheckoutIssue[] = [];
@@ -385,6 +394,12 @@ function CheckoutPage() {
     }
     if (!totals) {
       setServerError("We couldn't calculate your order total. Review your bag, then try again.");
+      return;
+    }
+    if (totals.totalCents < MINIMUM_FLUTTERWAVE_PAYMENT_CENTS) {
+      setServerError(
+        "Flutterwave checkout requires a minimum total of $1.00. Add items to your bag to continue.",
+      );
       return;
     }
     const savedRequestId = window.sessionStorage.getItem(CHECKOUT_REQUEST_KEY);
@@ -836,6 +851,19 @@ function CheckoutPage() {
                       </p>
                     </div>
 
+                    {totals && totals.totalCents < MINIMUM_FLUTTERWAVE_PAYMENT_CENTS && (
+                      <p
+                        role="alert"
+                        className="mt-4 flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm font-semibold leading-6 text-destructive"
+                      >
+                        <AlertCircle className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
+                        <span>
+                          Flutterwave checkout requires a minimum total of $1.00. Add items to your
+                          bag to continue.
+                        </span>
+                      </p>
+                    )}
+
                     {paymentIssues.length > 0 && (
                       <div
                         ref={paymentIssuesRef}
@@ -900,6 +928,9 @@ function CheckoutPage() {
                       size="xl"
                       className="mt-6 h-auto min-h-14 w-full whitespace-normal px-4 py-3 leading-5"
                       loading={placing}
+                      disabled={Boolean(
+                        totals && totals.totalCents < MINIMUM_FLUTTERWAVE_PAYMENT_CENTS,
+                      )}
                     >
                       <Lock className="h-4 w-4" aria-hidden="true" /> Continue to Flutterwave{" "}
                       {totals ? `· ${formatMoney(totals.totalCents)}` : ""}
@@ -999,7 +1030,7 @@ function CheckoutPage() {
                   }
                 />
               )}
-              <Row label="Tax (8.25%)" value={formatMoney(totals.taxCents)} />
+              <Row label={`Tax (${taxRatePercent}%)`} value={formatMoney(totals.taxCents)} />
               <div className="flex items-baseline justify-between border-t pt-3">
                 <dt className="font-display font-black uppercase">Total</dt>
                 <dd className="font-display text-2xl font-black tabular-nums">

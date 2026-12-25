@@ -13,6 +13,7 @@ import {
   DELIVERY_FEE_CENTS,
   FREE_DELIVERY_THRESHOLD_CENTS,
   PROMOS,
+  TAX_RATE,
   PricingError,
   bundleComponentsFor,
   computeTotals,
@@ -26,6 +27,7 @@ type StorefrontPricingSettings = {
   _id: string;
   delivery_fee_cents?: number;
   free_delivery_threshold_cents?: number;
+  tax_rate?: number;
   points_per_dollar?: number;
   points_per_dollar_redeemed?: number;
 };
@@ -156,6 +158,7 @@ export const placeOrder = createServerFn({ method: "POST" })
           _id: string;
           delivery_fee_cents?: number;
           free_delivery_threshold_cents?: number;
+          tax_rate?: number;
           points_per_dollar?: number;
           points_per_dollar_redeemed?: number;
         }>("site_settings")
@@ -266,6 +269,7 @@ export const placeOrder = createServerFn({ method: "POST" })
             deliveryFeeCents: settings?.delivery_fee_cents ?? DELIVERY_FEE_CENTS,
             freeDeliveryThresholdCents:
               settings?.free_delivery_threshold_cents ?? FREE_DELIVERY_THRESHOLD_CENTS,
+            taxRate: settings?.tax_rate ?? TAX_RATE,
             pointsPerDollar: settings?.points_per_dollar,
             pointsPerDollarRedeemed: settings?.points_per_dollar_redeemed,
           });

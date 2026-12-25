@@ -20,6 +20,7 @@ import {
   memberLevel,
   selectionSummary,
   unitPriceCents,
+  TAX_RATE,
 } from "@/lib/pricing";
 import type { Fulfillment, OrderLineSnapshot } from "@/lib/menu-types";
 
@@ -28,6 +29,7 @@ type StorefrontSettings = Awaited<ReturnType<typeof getStorefrontSettings>>;
 const DEFAULT_REWARDS_SETTINGS: StorefrontSettings = {
   delivery_fee_cents: 399,
   free_delivery_threshold_cents: 3500,
+  tax_rate: TAX_RATE,
   points_per_dollar: 10,
   points_per_dollar_redeemed: 100,
   reward_tiers: getRewardTiers(),
@@ -40,7 +42,10 @@ export const Route = createFileRoute("/rewards")({
       { title: "Swill Club Rewards | Grill & Swill" },
       { name: "description", content: "Earn points every time you eat well." },
       { property: "og:title", content: "Swill Club Rewards | Grill & Swill" },
-      { property: "og:description", content: "Earn points every time you eat well at Grill & Swill." },
+      {
+        property: "og:description",
+        content: "Earn points every time you eat well at Grill & Swill.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex, nofollow" },

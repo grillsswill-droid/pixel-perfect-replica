@@ -187,6 +187,25 @@ describe("Flutterwave initialization API route", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("rejects payment amounts below $1 before contacting Flutterwave", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await handleInitializePaymentRequest(
+      new Request("https://grill-swill.vercel.app/api/payments/initialize", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...validPayment, amount: 0.54 }),
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: false,
+      error: "Flutterwave checkout requires a minimum total of $1.00.",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     { label: "missing", secretKey: undefined, code: "missing_secret_key" },
     { label: "public", secretKey: "FLWPUBK-live-unit-test-X", code: "invalid_secret_key" },
@@ -332,6 +351,7 @@ describe("Flutterwave Standard checkout", () => {
       amount: "42.50",
       currency: "USD",
       redirect_url: `https://grill-swill.vercel.app/api/payments/verify?order_id=${paymentOrder.id}`,
+      payment_options: "card",
       customer: {
         email: "pat@example.com",
         name: "Pat Guest",

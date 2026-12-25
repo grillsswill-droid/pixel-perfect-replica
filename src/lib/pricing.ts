@@ -297,6 +297,7 @@ export interface TotalsInput {
   promotions?: PromoDefinition[] | undefined;
   deliveryFeeCents?: number | undefined;
   freeDeliveryThresholdCents?: number | undefined;
+  taxRate?: number | undefined;
   pointsPerDollar?: number | undefined;
   pointsPerDollarRedeemed?: number | undefined;
 }
@@ -345,7 +346,7 @@ export function computeTotals(input: TotalsInput): Totals {
     subtotalCents < (input.freeDeliveryThresholdCents ?? FREE_DELIVERY_THRESHOLD_CENTS)
       ? (input.deliveryFeeCents ?? DELIVERY_FEE_CENTS)
       : 0;
-  const taxCents = Math.round(taxable * TAX_RATE);
+  const taxCents = Math.round(taxable * (input.taxRate ?? TAX_RATE));
   const totalCents = taxable + taxCents + deliveryFeeCents;
   const pointsEarned = Math.floor(taxable / 100) * pointsPerDollar;
 

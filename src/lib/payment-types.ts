@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const paymentProviderSchema = z.enum(["stripe", "paypal", "flutterwave"]);
 export type PaymentProvider = z.infer<typeof paymentProviderSchema>;
+export const MINIMUM_FLUTTERWAVE_PAYMENT_CENTS = 100;
 
 export const paymentStatusSchema = z.enum([
   "not_charged",

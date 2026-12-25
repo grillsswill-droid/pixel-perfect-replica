@@ -127,6 +127,35 @@ async function openValidPayment() {
 }
 
 describe("Checkout payment validation", () => {
+  it("blocks checkout totals below Flutterwave's $1 minimum", async () => {
+    window.localStorage.setItem(
+      "grill-swill-cart-v1",
+      JSON.stringify({
+        lines: [{ ...line, unitPriceCents: 50 }],
+        fulfillment: "delivery",
+        storeId: null,
+      }),
+    );
+    client.setQueryData(["checkout-configuration"], {
+      tickerMessages: [],
+      deliveryFeeCents: 0,
+      freeDeliveryThresholdCents: 3500,
+    });
+
+    await openDetails();
+    fillValidDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
+    await screen.findByRole("heading", { name: "Payment" });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Flutterwave checkout requires a minimum total of $1.00.",
+    );
+    const submit = screen.getByRole("button", { name: /Continue to Flutterwave/ });
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("shows specific inline guidance and focuses the first invalid detail", async () => {
     await openDetails();
     fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));

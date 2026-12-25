@@ -24,6 +24,7 @@ import {
   POINTS_PER_DOLLAR,
   POINTS_PER_DOLLAR_REDEEMED,
   PROMOS,
+  TAX_RATE,
   type PromoDefinition,
 } from "./pricing";
 import { DEFAULT_TICKER_MESSAGES } from "./site-content";
@@ -177,6 +178,11 @@ const settingsSchema = z
   .object({
     delivery_fee_cents: z.number().int().min(0).max(20_000),
     free_delivery_threshold_cents: z.number().int().min(0).max(100_000),
+    tax_rate: z
+      .number()
+      .min(0)
+      .max(1)
+      .refine((value) => Math.abs(value * 10_000 - Math.round(value * 10_000)) < 1e-6),
     points_per_dollar: z.number().int().min(1).max(1000),
     points_per_dollar_redeemed: z.number().int().min(1).max(10_000),
     reward_tiers: z.array(rewardTierSchema).min(1).max(20),
@@ -370,6 +376,7 @@ function fallbackCheckoutConfiguration() {
   return {
     deliveryFeeCents: DELIVERY_FEE_CENTS,
     freeDeliveryThresholdCents: FREE_DELIVERY_THRESHOLD_CENTS,
+    taxRate: TAX_RATE,
     pointsPerDollar: POINTS_PER_DOLLAR,
     pointsPerDollarRedeemed: POINTS_PER_DOLLAR_REDEEMED,
     businessHours: DEFAULT_HOURS,
@@ -382,6 +389,7 @@ function fallbackStorefrontSettings() {
   return {
     delivery_fee_cents: DELIVERY_FEE_CENTS,
     free_delivery_threshold_cents: FREE_DELIVERY_THRESHOLD_CENTS,
+    tax_rate: TAX_RATE,
     points_per_dollar: POINTS_PER_DOLLAR,
     points_per_dollar_redeemed: POINTS_PER_DOLLAR_REDEEMED,
     reward_tiers: DEFAULT_REWARD_TIERS,
@@ -474,6 +482,7 @@ export const getCheckoutConfiguration = createServerFn({ method: "GET" }).handle
       deliveryFeeCents: settings?.delivery_fee_cents ?? DELIVERY_FEE_CENTS,
       freeDeliveryThresholdCents:
         settings?.free_delivery_threshold_cents ?? FREE_DELIVERY_THRESHOLD_CENTS,
+      taxRate: settings?.tax_rate ?? TAX_RATE,
       pointsPerDollar: settings?.points_per_dollar ?? POINTS_PER_DOLLAR,
       pointsPerDollarRedeemed: settings?.points_per_dollar_redeemed ?? POINTS_PER_DOLLAR_REDEEMED,
       businessHours: settings?.business_hours ?? DEFAULT_HOURS,
@@ -835,6 +844,7 @@ export const getAdminWorkspace = createServerFn({ method: "GET" }).handler(async
       delivery_fee_cents: settings?.delivery_fee_cents ?? DELIVERY_FEE_CENTS,
       free_delivery_threshold_cents:
         settings?.free_delivery_threshold_cents ?? FREE_DELIVERY_THRESHOLD_CENTS,
+      tax_rate: settings?.tax_rate ?? TAX_RATE,
       points_per_dollar: settings?.points_per_dollar ?? POINTS_PER_DOLLAR,
       points_per_dollar_redeemed:
         settings?.points_per_dollar_redeemed ?? POINTS_PER_DOLLAR_REDEEMED,
@@ -878,6 +888,7 @@ export const getStorefrontSettings = createServerFn({ method: "GET" }).handler(a
       delivery_fee_cents: settings?.delivery_fee_cents ?? DELIVERY_FEE_CENTS,
       free_delivery_threshold_cents:
         settings?.free_delivery_threshold_cents ?? FREE_DELIVERY_THRESHOLD_CENTS,
+      tax_rate: settings?.tax_rate ?? TAX_RATE,
       points_per_dollar: settings?.points_per_dollar ?? POINTS_PER_DOLLAR,
       points_per_dollar_redeemed:
         settings?.points_per_dollar_redeemed ?? POINTS_PER_DOLLAR_REDEEMED,
@@ -984,6 +995,7 @@ export const saveAdminSettings = createServerFn({ method: "POST" })
     await adminLog("store_settings_updated", {
       delivery_fee_cents: data.delivery_fee_cents,
       free_delivery_threshold_cents: data.free_delivery_threshold_cents,
+      tax_rate: data.tax_rate,
       points_per_dollar: data.points_per_dollar,
       reward_tiers_count: data.reward_tiers.length,
       ticker_messages_count: data.ticker_messages.length,

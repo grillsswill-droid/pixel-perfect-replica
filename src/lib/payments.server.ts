@@ -17,6 +17,7 @@ import { OrderLocationError, resolveOrderStoreId } from "./storefront-locations.
 import {
   PaymentConfigurationError,
   PaymentVerificationError,
+  MINIMUM_FLUTTERWAVE_PAYMENT_CENTS,
   centsToDecimal,
   decimalToCents,
   normalizedCurrency,
@@ -27,6 +28,7 @@ import {
   DELIVERY_FEE_CENTS,
   FREE_DELIVERY_THRESHOLD_CENTS,
   PROMOS,
+  TAX_RATE,
   PricingError,
   bundleComponentsFor,
   computeTotals,
@@ -73,7 +75,10 @@ const paymentAddressSchema = z.object({
 const paymentAmountSchema = z
   .number()
   .finite()
-  .positive()
+  .min(
+    MINIMUM_FLUTTERWAVE_PAYMENT_CENTS / 100,
+    "Flutterwave checkout requires a minimum total of $1.00.",
+  )
   .max(1_000_000)
   .refine(
     (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6,
@@ -127,6 +132,7 @@ type StorefrontPricingSettings = {
   _id: string;
   delivery_fee_cents?: number;
   free_delivery_threshold_cents?: number;
+  tax_rate?: number;
   points_per_dollar?: number;
   points_per_dollar_redeemed?: number;
 };
@@ -391,6 +397,7 @@ export async function createFlutterwaveCheckout(order: OrderDocument): Promise<P
       amount: centsToDecimal(order.total_cents),
       currency: order.currency,
       redirect_url: redirectUrl.toString(),
+      payment_options: "card",
       customer: {
         email: order.customer_email,
         name: order.customer_name,
@@ -738,6 +745,7 @@ export async function initializeFlutterwavePayment(
           deliveryFeeCents: prepared.settings?.delivery_fee_cents ?? DELIVERY_FEE_CENTS,
           freeDeliveryThresholdCents:
             prepared.settings?.free_delivery_threshold_cents ?? FREE_DELIVERY_THRESHOLD_CENTS,
+          taxRate: prepared.settings?.tax_rate ?? TAX_RATE,
           pointsPerDollar: prepared.settings?.points_per_dollar,
           pointsPerDollarRedeemed: prepared.settings?.points_per_dollar_redeemed,
         });
@@ -750,6 +758,11 @@ export async function initializeFlutterwavePayment(
       if (clientAmountCents !== totals.totalCents || normalizedCurrency(data.currency) !== "USD") {
         throw new PaymentRequestError(
           "Your order total changed. Review the updated total and try again.",
+        );
+      }
+      if (totals.totalCents < MINIMUM_FLUTTERWAVE_PAYMENT_CENTS) {
+        throw new PaymentRequestError(
+          "Flutterwave checkout requires a minimum total of $1.00. Add items to your bag to continue.",
         );
       }
 
