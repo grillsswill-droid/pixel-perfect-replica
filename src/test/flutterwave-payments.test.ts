@@ -107,6 +107,13 @@ describe("Flutterwave payment request validation", () => {
     expect(
       initializeFlutterwavePaymentSchema.safeParse({
         ...validPayment,
+        storeId: null,
+        address: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      initializeFlutterwavePaymentSchema.safeParse({
+        ...validPayment,
         fulfillment: "pickup",
         storeId: null,
         address: null,

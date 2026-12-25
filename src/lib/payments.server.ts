@@ -111,13 +111,6 @@ export const initializeFlutterwavePaymentSchema = z
         path: ["storeId"],
       });
     }
-    if (value.fulfillment === "delivery" && !value.address) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "A delivery address is required.",
-        path: ["address"],
-      });
-    }
   });
 
 export type InitializeFlutterwavePaymentInput = z.input<typeof initializeFlutterwavePaymentSchema>;
@@ -764,10 +757,7 @@ export async function initializeFlutterwavePayment(
 
       const now = new Date().toISOString();
       const orderNumber = counter.sequence + 1000;
-      const normalizedAddress =
-        data.fulfillment === "delivery" && data.address
-          ? { ...data.address, name: data.name, phone: data.phone_number }
-          : null;
+      const normalizedAddress = null;
       const order: OrderDocument = {
         id: orderId,
         order_number: orderNumber,

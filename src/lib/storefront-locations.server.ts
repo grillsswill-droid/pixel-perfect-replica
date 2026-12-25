@@ -21,6 +21,6 @@ export async function resolveOrderStoreId(
   if (fulfillment === "pickup") {
     throw new OrderLocationError("Pickup is unavailable. Choose delivery.");
   }
-  if (store) throw new OrderLocationError("Please choose a location before continuing.");
+  if (store) return store.id;
   return null;
 }

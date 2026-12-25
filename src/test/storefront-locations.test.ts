@@ -69,7 +69,7 @@ describe("Administrator-configured storefront locations", () => {
     await expect(getStores()).resolves.toEqual([store]);
   });
 
-  it("allows delivery without a store only when no locations exist", async () => {
+  it("allows delivery without a store and selects the configured location automatically", async () => {
     await expect(
       resolveOrderStoreId(databaseWith([]), {
         fulfillment: "delivery",
@@ -81,7 +81,7 @@ describe("Administrator-configured storefront locations", () => {
         fulfillment: "delivery",
         storeId: null,
       }),
-    ).rejects.toBeInstanceOf(OrderLocationError);
+    ).resolves.toBe(store.id);
   });
 
   it("requires an existing location for pickup", async () => {

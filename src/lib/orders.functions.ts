@@ -92,13 +92,6 @@ export const placeOrderSchema = z
         path: ["storeId"],
       });
     }
-    if (v.fulfillment === "delivery" && !v.address) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "A delivery address is required",
-        path: ["address"],
-      });
-    }
     if (v.fulfillment === "pickup" && (!v.pickupName || v.pickupName.length < 2)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

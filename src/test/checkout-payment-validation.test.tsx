@@ -7,7 +7,9 @@ const search = vi.hoisted(() => ({ payment: undefined as string | undefined }));
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) => (
-    <a href={to} {...props}>{children}</a>
+    <a href={to} {...props}>
+      {children}
+    </a>
   ),
   createFileRoute: () => (options: { component: ComponentType }) => ({
     options,
@@ -70,7 +72,9 @@ beforeEach(() => {
   );
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["stores"], []);
-  fetchMock = vi.fn(async () => Response.json({ ok: false, error: "Payment failed" }, { status: 502 }));
+  fetchMock = vi.fn(async () =>
+    Response.json({ ok: false, error: "Payment failed" }, { status: 502 }),
+  );
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -109,10 +113,6 @@ function fillValidDetails() {
   change("Full name", "Pat Customer");
   change("Phone", "+1 512 555 0100");
   change("Email", "pat@example.com");
-  change("Street address", "123 Main Street");
-  change("City", "Austin");
-  change("State", "TX");
-  change("ZIP", "78701");
 }
 
 async function openValidPayment() {
@@ -131,9 +131,6 @@ describe("Checkout payment validation", () => {
     expect(email).toHaveAttribute("aria-invalid", "true");
     expect(email).toHaveAccessibleDescription(
       "Enter your email address so Flutterwave can send your receipt.",
-    );
-    expect(screen.getByLabelText("ZIP")).toHaveAccessibleDescription(
-      "Enter a 5-digit ZIP code, or use the 9-digit format.",
     );
     await waitFor(() => expect(email).toHaveFocus());
     expect(fetchMock).not.toHaveBeenCalled();
@@ -166,7 +163,6 @@ describe("Checkout payment validation", () => {
     expect(summary).toHaveTextContent("Enter a complete email address, like name@example.com.");
     fireEvent.click(screen.getByRole("button", { name: "Fix Email address" }));
     expect(await screen.findByLabelText("Full name")).toHaveValue("Pat Customer");
-    expect(screen.getByLabelText("Street address")).toHaveValue("123 Main Street");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
