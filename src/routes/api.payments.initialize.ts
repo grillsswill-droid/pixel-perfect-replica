@@ -118,6 +118,7 @@ export async function handleInitializePaymentRequest(request: Request): Promise<
             ok: false,
             error: "We couldn't validate the saved order details. Please refresh and try again.",
             code: error.code,
+            fields: error.invalidFields,
           },
           500,
         );

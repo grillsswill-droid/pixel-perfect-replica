@@ -199,6 +199,31 @@ describe("Checkout payment validation", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("clears an invalid saved checkout request and shows the server field diagnostics", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          ok: false,
+          error: "We couldn't validate the saved order details. Please refresh and try again.",
+          code: "invalid_checkout_data",
+          fields: ["customer.phonenumber"],
+        },
+        { status: 500 },
+      ),
+    );
+    await openValidPayment();
+    window.sessionStorage.setItem(
+      "grill-swill-checkout-request-v1",
+      "00000000-0000-4000-8000-000000000004",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Continue to Flutterwave/ }));
+
+    const summary = await screen.findByRole("alert", { name: "Check your details" });
+    expect(summary).toHaveTextContent("Phone number");
+    expect(summary).toHaveTextContent("Enter a valid phone number");
+    expect(window.sessionStorage.getItem("grill-swill-checkout-request-v1")).toBeNull();
+  });
+
   it("connects promo guidance to the promo input", async () => {
     await openValidPayment();
     const promo = screen.getByLabelText("Promo code");

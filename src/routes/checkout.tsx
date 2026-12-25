@@ -440,12 +440,22 @@ function CheckoutPage() {
         }),
       });
       const payload = (await response.json().catch(() => null)) as
-        { ok: true; link: string } | { ok: false; error?: string } | null;
+        | { ok: true; link: string }
+        | { ok: false; error?: string; code?: string; fields?: string[] }
+        | null;
       if (!response.ok || !payload?.ok || !payload.link) {
-        const message =
+        let message =
           payload && "error" in payload && payload.error
             ? payload.error
             : "We couldn't start Flutterwave checkout. Your bag and details are saved—please try again.";
+        if (payload && "code" in payload && payload.code === "invalid_checkout_data") {
+          requestId.current = null;
+          window.sessionStorage.removeItem(CHECKOUT_REQUEST_KEY);
+          const invalidFields = payload.fields?.filter(Boolean) ?? [];
+          if (invalidFields.length > 0) {
+            message = `${message} Invalid fields: ${invalidFields.join(", ")}.`;
+          }
+        }
         const issue = paymentIssueFromServerMessage(message);
         if (issue) setPaymentIssues([issue]);
         else setServerError(message);
