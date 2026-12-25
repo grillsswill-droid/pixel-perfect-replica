@@ -35,8 +35,12 @@ function providerErrorMessage(error: PaymentProviderError): string {
     case "network_error":
     case "timeout":
       return "Flutterwave is temporarily unreachable. Please try again.";
-    case "provider_rejected":
-      return "Flutterwave rejected the checkout request. Please contact the store if this continues.";
+    case "provider_rejected": {
+      const reason = error.message?.trim();
+      return reason
+        ? `Flutterwave rejected the checkout request: ${reason}`
+        : "Flutterwave rejected the checkout request. Please contact the store if this continues.";
+    }
     case "missing_checkout_url":
     case "invalid_checkout_url":
     case "unexpected_checkout_url":
