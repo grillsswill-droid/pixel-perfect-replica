@@ -138,6 +138,13 @@ export interface PaymentAttemptDiagnostic {
   updated_at: string;
 }
 
+export interface PaymentTransactionDiagnostic extends Omit<
+  PaymentAttemptDiagnostic,
+  "request_ids" | "transaction_id"
+> {
+  transaction_id: string;
+}
+
 export interface ProviderRefundOutcome {
   provider: PaymentProvider;
   refundId: string;

@@ -370,6 +370,50 @@ describe("Provider consistency checks and URL restrictions", () => {
       { reference: txRef, status: "failed", failure_category: "verification_mismatch" },
     ]);
   });
+  it("retains separate provider diagnostics for retries within one hosted checkout", async () => {
+    state.database.seed("orders", [
+      order({ payment_status: "pending", payment_transaction_id: undefined }),
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            status: "success",
+            data: transaction({
+              id: "90001",
+              status: "failed",
+              processor_response: "Restricted Card",
+            }),
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            status: "success",
+            data: transaction({
+              id: "90002",
+              status: "failed",
+              processor_response: "Restricted Card",
+            }),
+          }),
+        ),
+    );
+
+    for (const transactionId of ["90001", "90002"]) {
+      await verifyAndFinalizeFlutterwavePayment({
+        transactionId,
+        expectedTxRef: txRef,
+        expectedOrderId: orderId,
+      });
+    }
+
+    expect(state.database.rows("payment_transactions")).toHaveLength(2);
+    expect(state.database.rows("payment_transactions")).toMatchObject([
+      { transaction_id: "90001", status: "failed", failure_category: "restricted_card" },
+      { transaction_id: "90002", status: "failed", failure_category: "restricted_card" },
+    ]);
+  });
   it("records customer cancellation as terminal without treating it as a success", async () => {
     state.database.seed("orders", [
       order({ payment_status: "pending", payment_transaction_id: undefined }),
@@ -567,9 +611,11 @@ describe("Webhook authentication, validation and event claims", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(state.database.rows("payment_events")[0].status).toBe("processed");
     expect(state.database.rows("orders")[0].payment_status).toBe("paid");
+    expect(state.database.rows("payment_transactions")).toHaveLength(1);
     const duplicate = await webhook(payload);
     expect(await duplicate.json()).toEqual({ received: true, duplicate: true });
     expect(fetch).toHaveBeenCalledTimes(2);
+    expect(state.database.rows("payment_transactions")).toHaveLength(1);
   });
   it("permits only one concurrent claimant for a stale webhook event", async () => {
     const input = {

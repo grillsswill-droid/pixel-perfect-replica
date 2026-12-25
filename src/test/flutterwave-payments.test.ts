@@ -428,6 +428,10 @@ describe("Flutterwave hosted payment options", () => {
     const [, requestInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(String(requestInit.body))).toMatchObject({
       payment_options: "card,banktransfer",
+      configurations: {
+        session_duration: 30,
+        max_retry_attempt: 1,
+      },
     });
   });
 
@@ -482,13 +486,20 @@ describe("Flutterwave Standard checkout", () => {
       currency: "USD",
       redirect_url: `https://grill-swill.vercel.app/api/payments/verify?order_id=${paymentOrder.id}`,
       payment_options: "card",
+      configurations: {
+        session_duration: 30,
+        max_retry_attempt: 1,
+      },
       customer: {
         email: "pat@example.com",
         name: "Pat Guest",
         phonenumber: "+1 512 555 0100",
       },
     });
-    expect(body).not.toHaveProperty("configurations");
+    expect(body.configurations).toEqual({
+      session_duration: 30,
+      max_retry_attempt: 1,
+    });
   });
 
   it.each([

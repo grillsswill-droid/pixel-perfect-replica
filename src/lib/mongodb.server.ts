@@ -10,7 +10,7 @@ import type {
 } from "./menu-types";
 import type { OrderStatus } from "./order-status";
 import { loadLocalServerEnvironment } from "./server-environment.server";
-import type { PaymentAttemptDiagnostic } from "./payment-types";
+import type { PaymentAttemptDiagnostic, PaymentTransactionDiagnostic } from "./payment-types";
 
 export type PaymentProvider = "stripe" | "paypal" | "flutterwave" | "paystack" | "squad";
 export type PaymentStatus =
@@ -126,6 +126,7 @@ export interface PaymentEventDocument {
 }
 
 export type PaymentAttemptDocument = PaymentAttemptDiagnostic;
+export type PaymentTransactionDocument = PaymentTransactionDiagnostic;
 
 export interface GalleryLikeDocument {
   id: string;
@@ -269,6 +270,12 @@ async function ensureIndexes(db: Db): Promise<void> {
         .createIndex({ provider: 1, transaction_id: 1 }, { unique: true, sparse: true }),
       db
         .collection<MongoDocument<PaymentAttemptDocument>>("payment_attempts")
+        .createIndex({ order_id: 1, created_at: -1 }),
+      db
+        .collection<MongoDocument<PaymentTransactionDocument>>("payment_transactions")
+        .createIndex({ provider: 1, transaction_id: 1 }, { unique: true }),
+      db
+        .collection<MongoDocument<PaymentTransactionDocument>>("payment_transactions")
         .createIndex({ order_id: 1, created_at: -1 }),
       db
         .collection<MongoDocument<GalleryLikeDocument>>("gallery_likes")

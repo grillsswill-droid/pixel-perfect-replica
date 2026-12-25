@@ -112,6 +112,9 @@ The browser retains both IDs across redirects and rotates the attempt ID only
 after the server confirms that another customer-authorized attempt is safe. This
 avoids duplicate charges when Flutterwave accepted a request but its response
 was lost.
+Each hosted session is also configured for a 30-minute duration and at most one
+retry after an unsuccessful payment; this limits repeated card submissions
+inside a single Flutterwave checkout session without retrying automatically.
 
 `FLW_PAYMENT_OPTIONS` optionally controls the comma-separated payment methods
 shown by Flutterwave's hosted checkout. It defaults to `card`; enable other

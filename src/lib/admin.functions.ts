@@ -16,6 +16,7 @@ import type {
   GalleryLikeDocument,
   OrderDocument,
   PaymentAttemptDocument,
+  PaymentTransactionDocument,
 } from "./mongodb.server";
 import { canTransitionOrder, type OrderStatus } from "./order-status";
 import {
@@ -830,18 +831,31 @@ export const getAdminWorkspace = createServerFn({ method: "GET" }).handler(async
       .limit(50)
       .toArray(),
   ]);
-  const attempts = orders.length
-    ? await collection<PaymentAttemptDocument>(db, "payment_attempts")
-        .find({ order_id: { $in: orders.map((order) => order.id) } })
-        .project<PaymentAttemptDocument>({ _id: 0 })
-        .sort({ created_at: -1 })
-        .toArray()
-    : [];
+  const [attempts, transactions] = orders.length
+    ? await Promise.all([
+        collection<PaymentAttemptDocument>(db, "payment_attempts")
+          .find({ order_id: { $in: orders.map((order) => order.id) } })
+          .project<PaymentAttemptDocument>({ _id: 0 })
+          .sort({ created_at: -1 })
+          .toArray(),
+        collection<PaymentTransactionDocument>(db, "payment_transactions")
+          .find({ order_id: { $in: orders.map((order) => order.id) } })
+          .project<PaymentTransactionDocument>({ _id: 0 })
+          .sort({ created_at: -1 })
+          .toArray(),
+      ])
+    : [[], []];
   const attemptsByOrder = new Map<string, PaymentAttemptDocument[]>();
   for (const attempt of attempts) {
     const orderAttempts = attemptsByOrder.get(attempt.order_id) ?? [];
     orderAttempts.push(attempt);
     attemptsByOrder.set(attempt.order_id, orderAttempts);
+  }
+  const transactionsByOrder = new Map<string, PaymentTransactionDocument[]>();
+  for (const transaction of transactions) {
+    const orderTransactions = transactionsByOrder.get(transaction.order_id) ?? [];
+    orderTransactions.push(transaction);
+    transactionsByOrder.set(transaction.order_id, orderTransactions);
   }
   const { createOrderAccessToken } = await import("./order-access.server");
   const storedPromotionCodes = new Set(promotions.map((promo) => promo.code));
@@ -849,7 +863,15 @@ export const getAdminWorkspace = createServerFn({ method: "GET" }).handler(async
     authenticated: true as const,
     orders: orders.map((order) => ({
       ...order,
-      payment_attempts: attemptsByOrder.get(order.id) ?? [],
+      payment_attempts: [
+        ...(attemptsByOrder.get(order.id) ?? []).filter(
+          (attempt) =>
+            !transactionsByOrder
+              .get(order.id)
+              ?.some((transaction) => transaction.reference === attempt.reference),
+        ),
+        ...(transactionsByOrder.get(order.id) ?? []),
+      ].sort((left, right) => right.created_at.localeCompare(left.created_at)),
       access_token: createOrderAccessToken(order.id, order.guest_id),
     })),
     menu,
