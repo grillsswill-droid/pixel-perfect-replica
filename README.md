@@ -115,13 +115,6 @@ was lost.
 Each hosted session is also configured for a 30-minute duration and at most one
 retry after an unsuccessful payment; this limits repeated card submissions
 inside a single Flutterwave checkout session without retrying automatically.
-If a server interruption leaves an attempt marked as processing, the next
-checkout checks Flutterwave's transaction list by the exact `tx_ref` and verifies
-any match before changing order state. If Flutterwave confirms no transaction
-exists after the 30-minute hosted session plus a 30-minute grace period, the
-stale attempt is marked failed so the customer can explicitly start a new one.
-Provider lookup errors or ambiguous results keep the attempt blocked rather than
-risking a duplicate charge.
 
 `FLW_PAYMENT_OPTIONS` optionally controls the comma-separated payment methods
 shown by Flutterwave's hosted checkout. It defaults to `card`; enable other

@@ -76,8 +76,6 @@ export async function handleInitializePaymentRequest(request: Request): Promise<
     return json({ ok: false, error: "The checkout request is too large." }, 413);
   }
 
-  let requestId: string | undefined;
-  let attemptRequestId: string | undefined;
   try {
     const rawBody = await request.text();
     if (rawBody.length > 128_000) {
@@ -90,8 +88,6 @@ export async function handleInitializePaymentRequest(request: Request): Promise<
       return json({ ok: false, error: "The request body is not valid JSON." }, 400);
     }
     const input = initializeFlutterwavePaymentSchema.parse(body);
-    requestId = input.requestId;
-    attemptRequestId = input.attemptRequestId;
     const checkout = await initializeFlutterwavePayment(input);
     return json({ ok: true, ...checkout }, checkout.reused ? 200 : 201);
   } catch (error) {
@@ -154,21 +150,8 @@ export async function handleInitializePaymentRequest(request: Request): Promise<
       });
       return json({ ok: false, error: providerErrorMessage(error), code: error.code }, 502);
     }
-    const diagnosticId = crypto.randomUUID();
-    console.error("Flutterwave initialization failed", {
-      diagnosticId,
-      requestId,
-      attemptRequestId,
-      error,
-    });
-    return json(
-      {
-        ok: false,
-        error: `We couldn't confirm whether payment started. Don't retry yet; contact store support and share reference ${diagnosticId}.`,
-        code: "initialization_unknown",
-      },
-      500,
-    );
+    console.error("Flutterwave initialization failed", error);
+    return json({ ok: false, error: "We couldn't start payment. Please try again." }, 500);
   }
 }
 
