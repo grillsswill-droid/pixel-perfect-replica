@@ -826,6 +826,26 @@ async function checkoutForExistingOrder(
     order_id: order.id,
     request_ids: attemptRequestId,
   });
+  if (order.payment_status === "processing" && previousAttempt?.transaction_id) {
+    try {
+      await verifyAndFinalizeFlutterwavePayment({
+        transactionId: previousAttempt.transaction_id,
+        expectedTxRef: previousAttempt.reference,
+        expectedOrderId: order.id,
+      });
+    } catch (error) {
+      if (!(error instanceof PaymentProviderError || error instanceof PaymentVerificationError)) {
+        throw error;
+      }
+      console.error("Flutterwave previous payment reconciliation failed", error.message);
+      throw new PaymentRequestError(
+        "We couldn't confirm the previous payment attempt. Don't retry yet; wait for confirmation or contact support.",
+      );
+    }
+    const latest = await orders.findOne({ id: order.id });
+    if (!latest) throw new PaymentRequestError("The payment order is no longer available.");
+    return checkoutForExistingOrder(latest, true, attemptRequestId);
+  }
   const reusableCheckout = reusableFlutterwaveCheckout(order);
   if (requestAttempt) {
     if (
@@ -1754,6 +1774,7 @@ export async function verifyAndFinalizeFlutterwavePayment(input: {
       if (order) {
         await persistPaymentAttempt(order, input.expectedTxRef, {
           status: "unknown",
+          ...(/^\d+$/.test(input.transactionId) ? { transaction_id: input.transactionId } : {}),
           ...(error.providerStatus ? { provider_status: String(error.providerStatus) } : {}),
           ...(safeDiagnosticText(error.message)
             ? { processor_response_message: safeDiagnosticText(error.message) }

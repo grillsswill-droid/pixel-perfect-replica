@@ -182,7 +182,7 @@ function CheckoutPage() {
   const requestId = useRef<string | null>(null);
   const attemptRequestId = useRef<string | null>(null);
   const submitInFlight = useRef(false);
-  const serverErrorRef = useRef<HTMLParagraphElement | null>(null);
+  const serverErrorRef = useRef<HTMLDivElement | null>(null);
   const paymentIssuesRef = useRef<HTMLDivElement | null>(null);
   const checkoutRef = useRef<HTMLDivElement | null>(null);
 
@@ -239,7 +239,7 @@ function CheckoutPage() {
             ? reason
               ? customerPaymentFailureMessage(reason)
               : "Your bank or payment provider couldn't approve this payment. Contact your bank or choose another eligible payment option. If your account shows a charge, don't retry yet."
-            : "We couldn't confirm the payment yet. If you were charged, don't retry immediately—contact support with your Flutterwave receipt.",
+            : "We couldn't confirm the previous payment attempt. Don't retry yet; wait for confirmation or contact support.",
     );
   }, [payment, reason]);
 
@@ -844,11 +844,11 @@ function CheckoutPage() {
                       )}
                     </div>
 
-                    <div className="mt-4 rounded-2xl bg-card p-5">
-                      <h3 className="flex items-center gap-2 font-display text-sm font-black tracking-wider uppercase">
-                        <Gift className="h-4 w-4 text-primary" /> Swill points
+                    <div className="mt-4 rounded-[28px] border-2 border-border/70 bg-card p-6 sm:p-8">
+                      <h3 className="flex items-center gap-3 font-display text-lg font-black tracking-wide uppercase sm:text-xl">
+                        <Gift className="h-7 w-7 text-primary" aria-hidden="true" /> Swill points
                       </h3>
-                      <p className="mt-1 text-sm text-muted-foreground">
+                      <p className="mt-2 text-base leading-7 text-muted-foreground sm:text-lg">
                         You have <b className="text-charcoal">{availablePoints}</b> points. 100
                         points = $1 off.
                       </p>
@@ -876,12 +876,12 @@ function CheckoutPage() {
                       )}
                     </div>
 
-                    <div className="mt-4 rounded-2xl border-2 border-primary/20 bg-card p-5">
-                      <h3 className="flex items-center gap-2 font-display text-sm font-black tracking-wider uppercase">
-                        <CreditCard className="h-4 w-4 text-primary" aria-hidden="true" /> Secure
+                    <div className="mt-4 rounded-[28px] border-2 border-primary/25 bg-card p-6 sm:p-8">
+                      <h3 className="flex items-center gap-3 font-display text-lg font-black tracking-wide uppercase sm:text-xl">
+                        <CreditCard className="h-7 w-7 text-primary" aria-hidden="true" /> Secure
                         Flutterwave checkout
                       </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      <p className="mt-3 text-base leading-8 text-muted-foreground sm:text-lg">
                         Continue to Flutterwave's hosted checkout to choose from the payment options
                         enabled for this store. Card and bank details are entered there and never
                         pass through this website.
@@ -953,15 +953,15 @@ function CheckoutPage() {
                         ref={serverErrorRef}
                         role="alert"
                         tabIndex={-1}
-                        className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm font-semibold leading-6 text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="mt-4 rounded-[28px] border-2 border-destructive/45 bg-[#ffe2e0] p-6 text-base font-bold leading-8 text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-8 sm:text-lg"
                       >
                         <p className="flex items-start gap-3">
-                          <AlertCircle className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
+                          <AlertCircle className="mt-1 h-7 w-7 shrink-0" aria-hidden="true" />
                           <span>{serverError}</span>
                         </p>
                         <Link
                           to="/support"
-                          className="mt-2 inline-flex min-h-11 items-center font-bold underline underline-offset-4"
+                          className="mt-5 inline-flex min-h-11 items-center font-bold underline decoration-2 underline-offset-4"
                         >
                           Contact store support
                         </Link>

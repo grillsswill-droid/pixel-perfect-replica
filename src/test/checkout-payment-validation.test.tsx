@@ -259,6 +259,18 @@ describe("Checkout payment validation", () => {
     expect(window.sessionStorage.getItem("grill-swill-checkout-request-v1")).toBeTruthy();
   });
 
+  it("shows the previous-attempt verification warning for verification errors", async () => {
+    search.payment = "verification_error";
+    showCheckout();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We couldn't confirm the previous payment attempt.",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Don't retry yet; wait for confirmation or contact support.",
+    );
+  });
+
   it("shows restricted-card guidance without discarding the unpaid-order reference", async () => {
     const requestId = "00000000-0000-4000-8000-000000000004";
     window.sessionStorage.setItem("grill-swill-checkout-request-v1", requestId);
