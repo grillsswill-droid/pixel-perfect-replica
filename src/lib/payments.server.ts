@@ -102,7 +102,7 @@ const flutterwaveCheckoutPayloadSchema = z
       .string()
       .url()
       .refine((value) => new URL(value).protocol === "https:"),
-    payment_options: z.string().trim().min(1).max(100),
+    payment_options: z.string().trim().min(1).max(100).optional(),
     configurations: z
       .object({
         session_duration: z.number().int().min(1).max(1440),
@@ -344,8 +344,9 @@ function requireFlutterwaveSecretHash(): string {
   return secretHash;
 }
 
-export function flutterwavePaymentOptions(): string {
-  const configured = process.env["FLW_PAYMENT_OPTIONS"]?.trim() || "card";
+export function flutterwavePaymentOptions(): string | undefined {
+  const configured = process.env["FLW_PAYMENT_OPTIONS"]?.trim();
+  if (!configured) return undefined;
   const options = [
     ...new Set(
       configured
@@ -357,7 +358,7 @@ export function flutterwavePaymentOptions(): string {
   if (
     options.length === 0 ||
     options.length > 10 ||
-    options.join(",").length > 100 ||
+    options.join(", ").length > 100 ||
     options.some((option) => !/^[a-z][a-z0-9_]*$/i.test(option))
   ) {
     throw new PaymentConfigurationError(
@@ -365,7 +366,7 @@ export function flutterwavePaymentOptions(): string {
       "invalid_payment_options",
     );
   }
-  return options.join(",");
+  return options.join(", ");
 }
 
 export function verifyFlutterwaveWebhookHash(receivedHash: string | null): boolean {
@@ -500,6 +501,7 @@ export async function createFlutterwaveCheckout(order: OrderDocument): Promise<P
   const origin = await resolvePublicOrigin();
   const redirectUrl = new URL("/api/payments/verify", origin);
   redirectUrl.searchParams.set("order_id", order.id);
+  const paymentOptions = flutterwavePaymentOptions();
 
   const candidatePayload = {
     tx_ref: order.payment_reference,
@@ -509,7 +511,7 @@ export async function createFlutterwaveCheckout(order: OrderDocument): Promise<P
         : "",
     currency: order.currency,
     redirect_url: redirectUrl.toString(),
-    payment_options: flutterwavePaymentOptions(),
+    ...(paymentOptions ? { payment_options: paymentOptions } : {}),
     configurations: {
       session_duration: FLUTTERWAVE_CHECKOUT_SESSION_MINUTES,
       max_retry_attempt: FLUTTERWAVE_MAX_RETRY_ATTEMPTS,

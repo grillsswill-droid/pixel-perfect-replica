@@ -415,12 +415,13 @@ describe("Flutterwave decline classification", () => {
 });
 
 describe("Flutterwave hosted payment options", () => {
-  it("defaults to card and offers only configured hosted checkout options", async () => {
+  it("uses dashboard preferences by default and supports configured checkout options", async () => {
     vi.stubEnv("FLW_SECRET_KEY", "FLWSECK_TEST-unit-test-X");
     vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
-    expect(flutterwavePaymentOptions()).toBe("card");
+    vi.stubEnv("FLW_PAYMENT_OPTIONS", "");
+    expect(flutterwavePaymentOptions()).toBeUndefined();
     vi.stubEnv("FLW_PAYMENT_OPTIONS", "card,banktransfer");
-    expect(flutterwavePaymentOptions()).toBe("card,banktransfer");
+    expect(flutterwavePaymentOptions()).toBe("card, banktransfer");
     const fetchMock = vi.fn().mockResolvedValue(
       Response.json({
         status: "success",
@@ -433,12 +434,30 @@ describe("Flutterwave hosted payment options", () => {
 
     const [, requestInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(String(requestInit.body))).toMatchObject({
-      payment_options: "card,banktransfer",
+      payment_options: "card, banktransfer",
       configurations: {
         session_duration: 30,
         max_retry_attempt: 1,
       },
     });
+  });
+
+  it("omits payment_options when relying on the Flutterwave dashboard settings", async () => {
+    vi.stubEnv("FLW_SECRET_KEY", "FLWSECK_TEST-unit-test-X");
+    vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
+    vi.stubEnv("FLW_PAYMENT_OPTIONS", "");
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        status: "success",
+        data: { link: "https://checkout.flutterwave.com/v3/hosted/pay/flwlnk-dashboard-options" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createFlutterwaveCheckout(paymentOrder);
+
+    const [, requestInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(requestInit.body))).not.toHaveProperty("payment_options");
   });
 
   it("rejects malformed hosted option configuration before contacting Flutterwave", async () => {
@@ -491,7 +510,6 @@ describe("Flutterwave Standard checkout", () => {
       amount: "42.50",
       currency: "USD",
       redirect_url: `https://grill-swill.vercel.app/api/payments/verify?order_id=${paymentOrder.id}`,
-      payment_options: "card",
       configurations: {
         session_duration: 30,
         max_retry_attempt: 1,

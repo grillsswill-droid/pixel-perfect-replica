@@ -114,11 +114,17 @@ Each hosted session is also configured for a 30-minute duration and at most one
 retry after an unsuccessful payment; this limits repeated card submissions
 inside a single Flutterwave checkout session without retrying automatically.
 
-`FLW_PAYMENT_OPTIONS` optionally controls the comma-separated payment methods
-shown by Flutterwave's hosted checkout. It defaults to `card`; enable other
-options only after confirming they are approved for the merchant account,
-currency, and customer countries. The customer selects on the hosted checkout;
-the application never switches gateways after an issuer decline.
+By default, the server omits `payment_options` so Flutterwave's account-level
+payment-method settings control the hosted checkout. `FLW_PAYMENT_OPTIONS` is
+an optional per-payment override; set it only to values Flutterwave documents
+for the account and currency, separated by comma and space. Flutterwave's
+published Standard payment-method list does not currently include an `applepay`
+token, so don't add one unless Flutterwave Support confirms it for the account.
+The customer selects from available methods on hosted checkout; the application
+never switches gateways after an issuer decline. See Flutterwave's
+[Checkout](https://developer.flutterwave.com/docs/collections-inflow/flutterwave-standard)
+and [Payment Methods](https://developer.flutterwave.com/docs/collections-inflow/payment-methods)
+documentation.
 
 Set `PUBLIC_SITE_URL` to the deployed HTTPS origin so the redirect URL is
 generated as `/api/payments/verify`. For this Vercel deployment, use
@@ -154,13 +160,15 @@ intended):
 PUBLIC_SITE_URL=https://your-production-domain.example
 FLW_SECRET_KEY=<raw live FLWSECK-... or test FLWSECK_TEST-... secret key>
 FLW_SECRET_HASH=<the random dashboard webhook secret hash>
-FLW_PAYMENT_OPTIONS=card
 ```
 
-After changing a Vercel environment variable, redeploy the application. In the
-Flutterwave dashboard mode matching the key, set the webhook URL above, set the
-matching secret hash, and enable webhook retries. Do not add any Flutterwave
-credential to a `VITE_*` variable or commit it to the repository.
+Leave `FLW_PAYMENT_OPTIONS` unset to use the methods enabled in Flutterwave
+Dashboard. If you do set it to override methods per payment, Flutterwave
+requires **Enable Dashboard Payment Options** to be turned off in account
+settings. After changing a Vercel environment variable, redeploy the
+application. In the Flutterwave dashboard mode matching the key, set the webhook
+URL above, set the matching secret hash, and enable webhook retries. Do not add
+any Flutterwave credential to a `VITE_*` variable or commit it to the repository.
 
 Payment attempts and safe processor diagnostics are available from the
 administrator Orders view. Diagnostics include the transaction/reference,
