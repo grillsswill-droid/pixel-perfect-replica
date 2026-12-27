@@ -979,11 +979,13 @@ function CheckoutPage() {
                       )}
                     >
                       <Lock className="h-4 w-4" aria-hidden="true" />{" "}
-                      {payment === "failed" || payment === "cancelled"
-                        ? "Choose another payment option"
-                        : payment === "pending"
-                          ? "Resume existing checkout"
-                          : "Continue to Flutterwave"}{" "}
+                      {serverError?.includes("previous payment attempt")
+                        ? "Check previous payment"
+                        : payment === "failed" || payment === "cancelled"
+                          ? "Choose another payment option"
+                          : payment === "pending"
+                            ? "Resume existing checkout"
+                            : "Continue to Flutterwave"}{" "}
                       {totals ? `· ${formatMoney(totals.totalCents)}` : ""}
                     </Button>
                     <p className="mt-4 text-sm leading-6 text-muted-foreground">

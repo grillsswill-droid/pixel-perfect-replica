@@ -269,6 +269,7 @@ describe("Checkout payment validation", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Don't retry yet; wait for confirmation or contact support.",
     );
+    expect(screen.getByRole("button", { name: /Check previous payment/ })).toBeEnabled();
   });
 
   it("shows restricted-card guidance without discarding the unpaid-order reference", async () => {

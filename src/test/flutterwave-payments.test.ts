@@ -9,10 +9,11 @@ import {
   flutterwaveCredentialMode,
   flutterwavePaymentOptions,
   flutterwaveWebhookEventId,
+  initializeFlutterwavePayment,
   initializeFlutterwavePaymentSchema,
   paymentOutcome,
   paymentFailureSource,
-  initializeFlutterwavePayment,
+  PaymentRequestError,
   validateFlutterwaveCheckoutUrl,
   validatePublicSiteUrl,
   verifyFlutterwaveWebhookHash,
@@ -99,6 +100,41 @@ const validPayment = {
   amount: 42.5,
   currency: "USD" as const,
 };
+
+function mockPaymentReconciliationDatabase(order: OrderDocument, attempt: Record<string, unknown>) {
+  type Update = { $set?: Record<string, unknown>; $unset?: Record<string, unknown> };
+  const collections = new Map<
+    string,
+    { findOne: ReturnType<typeof vi.fn>; updateOne: ReturnType<typeof vi.fn> }
+  >();
+  const db = {
+    collection: (name: string) => {
+      let collection = collections.get(name);
+      if (!collection) {
+        collection = {
+          findOne: vi.fn(async () => (name === "orders" ? order : attempt)),
+          updateOne: vi.fn(async (_filter: unknown, update: Update) => {
+            if (name === "orders") Object.assign(order, update.$set);
+            if (name === "payment_attempts") Object.assign(attempt, update.$set);
+            for (const key of Object.keys(update.$unset ?? {})) {
+              Reflect.deleteProperty(name === "orders" ? order : attempt, key);
+            }
+            return { modifiedCount: 1 };
+          }),
+        };
+        collections.set(name, collection);
+      }
+      return collection;
+    },
+  } as unknown as Db;
+  const session = {
+    withTransaction: async (callback: () => Promise<unknown>) => callback(),
+    endSession: async () => undefined,
+  };
+  const client = { startSession: () => session } as unknown as MongoClient;
+  vi.spyOn(mongodb, "getMongoDatabase").mockResolvedValue({ client, db });
+  return { db, client };
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -688,11 +724,11 @@ describe("Flutterwave transaction verification", () => {
   it("rechecks a known transaction before blocking a processing checkout", async () => {
     vi.stubEnv("FLW_SECRET_KEY", "FLWSECK-live-unit-test-X");
     vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
-    const order = {
+    const order: OrderDocument = {
       ...paymentOrder,
       guest_id: validPayment.guestId,
       checkout_request_id: validPayment.requestId,
-      payment_status: "processing" as const,
+      payment_status: "processing",
       payment_checkout_url: "https://checkout.flutterwave.com/v3/hosted/pay/test",
       payment_expires_at: new Date(Date.now() + 60_000).toISOString(),
     };
@@ -708,39 +744,12 @@ describe("Flutterwave transaction verification", () => {
       expected_amount_cents: order.total_cents,
       expected_currency: "USD",
       payment_method: "Flutterwave hosted checkout",
-      status: "unknown" as const,
+      status: "unknown",
       created_at: order.created_at,
       updated_at: order.updated_at,
     };
-    const databaseCollections = new Map<
-      string,
-      {
-        findOne: ReturnType<typeof vi.fn>;
-        updateOne: ReturnType<typeof vi.fn>;
-      }
-    >();
-    const db = {
-      collection: (name: string) => {
-        let collection = databaseCollections.get(name);
-        if (!collection) {
-          collection = {
-            findOne: vi.fn(async () => (name === "orders" ? order : attempt)),
-            updateOne: vi.fn(async (_filter, update) => {
-              if (name === "orders") Object.assign(order, update.$set);
-              if (name === "payment_attempts") Object.assign(attempt, update.$set);
-              return { modifiedCount: 1 };
-            }),
-          };
-          databaseCollections.set(name, collection);
-        }
-        return collection;
-      },
-    } as unknown as Db;
-    vi.spyOn(mongodb, "getMongoDatabase").mockResolvedValue({
-      client: {} as MongoClient,
-      db,
-    });
-    const fetchMock = vi.fn(async () =>
+    mockPaymentReconciliationDatabase(order, attempt);
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) =>
       Response.json({
         status: "success",
         data: {
@@ -759,7 +768,151 @@ describe("Flutterwave transaction verification", () => {
       reused: true,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]?.[0]).toContain("/transactions/12345/verify");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/transactions/12345/verify");
     expect(order.payment_status).toBe("pending");
+  });
+
+  it("discovers a transaction by tx_ref when the initialization response was lost", async () => {
+    vi.stubEnv("FLW_SECRET_KEY", "FLWSECK-live-unit-test-X");
+    vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
+    const order: OrderDocument = {
+      ...paymentOrder,
+      guest_id: validPayment.guestId,
+      checkout_request_id: validPayment.requestId,
+      payment_status: "processing",
+      payment_updated_at: new Date().toISOString(),
+      payment_checkout_url: "https://checkout.flutterwave.com/v3/hosted/pay/test",
+      payment_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    };
+    const attempt = {
+      id: "attempt",
+      provider: "flutterwave",
+      order_id: order.id,
+      reference: order.payment_reference,
+      request_ids: [validPayment.attemptRequestId],
+      amount_cents: order.total_cents,
+      currency: "USD",
+      expected_amount_cents: order.total_cents,
+      expected_currency: "USD",
+      payment_method: "Flutterwave hosted checkout",
+      status: "unknown",
+      created_at: order.created_at,
+      updated_at: order.updated_at,
+    };
+    mockPaymentReconciliationDatabase(order, attempt);
+    const fetchMock = vi
+      .fn(async (_input: RequestInfo | URL) => Response.json({ status: "success", data: [] }))
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "success",
+          data: [{ id: "12345", tx_ref: order.payment_reference }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "success",
+          data: {
+            id: "12345",
+            tx_ref: order.payment_reference,
+            status: "pending",
+            amount: 42.5,
+            currency: "USD",
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(initializeFlutterwavePayment(validPayment)).resolves.toMatchObject({
+      link: order.payment_checkout_url,
+      reused: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const lookupFrom = new Date(Date.parse(order.payment_updated_at ?? "") - 24 * 60 * 60_000)
+      .toISOString()
+      .slice(0, 10);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(`/transactions?from=${lookupFrom}`);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(`tx_ref=${order.payment_reference}`);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("/transactions/12345/verify");
+    expect(order.payment_status).toBe("pending");
+  });
+
+  it("releases an expired processing attempt only after Flutterwave confirms no transaction", async () => {
+    vi.stubEnv("FLW_SECRET_KEY", "FLWSECK-live-unit-test-X");
+    vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
+    const oldTimestamp = new Date(Date.now() - 61 * 60_000).toISOString();
+    const order: OrderDocument = {
+      ...paymentOrder,
+      guest_id: validPayment.guestId,
+      checkout_request_id: validPayment.requestId,
+      payment_status: "processing",
+      payment_updated_at: oldTimestamp,
+      updated_at: oldTimestamp,
+    };
+    const attempt = {
+      id: "attempt",
+      provider: "flutterwave",
+      order_id: order.id,
+      reference: order.payment_reference,
+      request_ids: [validPayment.attemptRequestId],
+      amount_cents: order.total_cents,
+      currency: "USD",
+      expected_amount_cents: order.total_cents,
+      expected_currency: "USD",
+      payment_method: "Flutterwave hosted checkout",
+      status: "unknown",
+      created_at: oldTimestamp,
+      updated_at: oldTimestamp,
+    };
+    mockPaymentReconciliationDatabase(order, attempt);
+    const fetchMock = vi.fn(async () => Response.json({ status: "success", data: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(initializeFlutterwavePayment(validPayment)).rejects.toMatchObject({
+      code: "new_attempt_required",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(order.payment_status).toBe("failed");
+    expect(order.payment_failure_code).toBe("initialization_transaction_not_found");
+    expect(attempt.status).toBe("failed");
+  });
+
+  it("keeps a recent processing attempt blocked when the provider has not listed a transaction yet", async () => {
+    vi.stubEnv("FLW_SECRET_KEY", "FLWSECK-live-unit-test-X");
+    vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
+    const recentTimestamp = new Date(Date.now() - 59 * 60_000).toISOString();
+    const order: OrderDocument = {
+      ...paymentOrder,
+      guest_id: validPayment.guestId,
+      checkout_request_id: validPayment.requestId,
+      payment_status: "processing",
+      payment_updated_at: recentTimestamp,
+      updated_at: recentTimestamp,
+    };
+    const attempt = {
+      id: "attempt",
+      provider: "flutterwave",
+      order_id: order.id,
+      reference: order.payment_reference,
+      request_ids: [validPayment.attemptRequestId],
+      amount_cents: order.total_cents,
+      currency: "USD",
+      expected_amount_cents: order.total_cents,
+      expected_currency: "USD",
+      payment_method: "Flutterwave hosted checkout",
+      status: "unknown",
+      created_at: recentTimestamp,
+      updated_at: recentTimestamp,
+    };
+    mockPaymentReconciliationDatabase(order, attempt);
+    const fetchMock = vi.fn(async () => Response.json({ status: "success", data: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(initializeFlutterwavePayment(validPayment)).rejects.toMatchObject({
+      message:
+        "We couldn't confirm the previous payment attempt. Don't retry yet; wait for confirmation or contact support.",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(order.payment_status).toBe("processing");
+    expect(attempt.status).toBe("unknown");
   });
 });
