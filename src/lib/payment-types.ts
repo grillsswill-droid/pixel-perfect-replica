@@ -75,14 +75,6 @@ export const paymentStatusSchema = z.enum([
 ]);
 export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
 
-export interface PublicPaymentProvider {
-  id: PaymentProvider;
-  label: string;
-  description: string;
-  available: boolean;
-  testMode: boolean;
-}
-
 export interface ProviderCheckout {
   provider: PaymentProvider;
   reference: string;
@@ -105,13 +97,6 @@ export interface ProviderPaymentOutcome {
   providerStatus?: string;
   processorResponseCode?: string;
   processorResponseMessage?: string;
-}
-
-export interface PaymentGatewayAdapter<TCheckoutInput, TVerification> {
-  readonly provider: PaymentProvider;
-  createCheckout(input: TCheckoutInput): Promise<ProviderCheckout>;
-  verify(transactionId: string): Promise<TVerification>;
-  normalize(verification: TVerification): ProviderPaymentOutcome;
 }
 
 export interface PaymentAttemptDiagnostic {
@@ -143,13 +128,6 @@ export interface PaymentTransactionDiagnostic extends Omit<
   "request_ids" | "transaction_id"
 > {
   transaction_id: string;
-}
-
-export interface ProviderRefundOutcome {
-  provider: PaymentProvider;
-  refundId: string;
-  amountCents: number;
-  status: "pending" | "succeeded" | "failed";
 }
 
 export type PaymentConfigurationErrorCode =

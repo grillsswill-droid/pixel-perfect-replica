@@ -86,6 +86,8 @@ export interface OrderDocument {
   payment_provider?: PaymentProvider;
   payment_status?: PaymentStatus;
   payment_reference?: string;
+  payment_reference_history?: string[];
+  payment_attempt_request_id?: string;
   payment_transaction_id?: string;
   payment_checkout_url?: string;
   payment_expires_at?: string;
@@ -108,21 +110,6 @@ export interface AdminLogDocument {
   action: string;
   details: Record<string, string | number | boolean | null>;
   created_at: string;
-}
-
-export interface PaymentEventDocument {
-  id: string;
-  provider: PaymentProvider;
-  provider_event_id: string;
-  type: string;
-  order_id?: string;
-  status: "processing" | "processed" | "failed";
-  attempts: number;
-  livemode?: boolean;
-  error_code?: string;
-  created_at: string;
-  processed_at?: string;
-  updated_at: string;
 }
 
 export type PaymentAttemptDocument = PaymentAttemptDiagnostic;
@@ -250,33 +237,6 @@ async function ensureIndexes(db: Db): Promise<void> {
         .collection<MongoDocument<OrderDocument>>("orders")
         .createIndex({ payment_transaction_id: 1 }, { sparse: true }),
       db.collection<MongoDocument<AdminLogDocument>>("admin_logs").createIndex({ created_at: -1 }),
-      db
-        .collection<MongoDocument<PaymentEventDocument>>("payment_events")
-        .createIndex({ provider: 1, provider_event_id: 1 }, { unique: true }),
-      db
-        .collection<MongoDocument<PaymentEventDocument>>("payment_events")
-        .createIndex({ created_at: -1 }),
-      db
-        .collection<MongoDocument<PaymentAttemptDocument>>("payment_attempts")
-        .createIndex({ provider: 1, reference: 1 }, { unique: true }),
-      db
-        .collection<MongoDocument<PaymentAttemptDocument>>("payment_attempts")
-        .createIndex(
-          { provider: 1, order_id: 1, request_ids: 1 },
-          { unique: true, partialFilterExpression: { request_ids: { $type: "array" } } },
-        ),
-      db
-        .collection<MongoDocument<PaymentAttemptDocument>>("payment_attempts")
-        .createIndex({ provider: 1, transaction_id: 1 }, { unique: true, sparse: true }),
-      db
-        .collection<MongoDocument<PaymentAttemptDocument>>("payment_attempts")
-        .createIndex({ order_id: 1, created_at: -1 }),
-      db
-        .collection<MongoDocument<PaymentTransactionDocument>>("payment_transactions")
-        .createIndex({ provider: 1, transaction_id: 1 }, { unique: true }),
-      db
-        .collection<MongoDocument<PaymentTransactionDocument>>("payment_transactions")
-        .createIndex({ order_id: 1, created_at: -1 }),
       db
         .collection<MongoDocument<GalleryLikeDocument>>("gallery_likes")
         .createIndex({ gallery_item_id: 1, visitor_hash: 1 }, { unique: true }),

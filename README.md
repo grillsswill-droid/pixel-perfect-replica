@@ -104,14 +104,12 @@ the returned HTTPS URL on `checkout.flutterwave.com`. The application stops
 reusing a stored link after 30 minutes. A pending or uncertain attempt is never
 replaced with a new transaction reference just because its hosted link expires or
 a request times out. A new attempt is created only after the previous transaction
-has a verified terminal failure/cancellation and the customer explicitly submits
-checkout again. An order request ID resumes the unpaid order, while a separate
-attempt request ID makes each Pay submission idempotent; replayed IDs reuse the
-existing hosted checkout or are rejected if that attempt is already terminal.
-The browser retains both IDs across redirects and rotates the attempt ID only
-after the server confirms that another customer-authorized attempt is safe. This
-avoids duplicate charges when Flutterwave accepted a request but its response
-was lost.
+has a verified terminal failure/cancellation, or after the hosted session expires,
+a 60-minute safety grace passes, and Flutterwave's transaction lookup finds no
+transaction. The customer must explicitly submit checkout again. The order is the
+source of truth for the current payment state and reference. Repeated requests
+resume the existing order; a separate attempt request ID prevents a finished
+attempt from being accidentally replayed.
 Each hosted session is also configured for a 30-minute duration and at most one
 retry after an unsuccessful payment; this limits repeated card submissions
 inside a single Flutterwave checkout session without retrying automatically.
@@ -136,10 +134,15 @@ https://grillandswill.vercel.app/api/webhooks/flutterwave
 Set the same random secret hash in that dashboard mode and `FLW_SECRET_HASH`.
 The webhook checks the `verif-hash` header before accepting `charge.completed`
 events. Both the redirect and webhook re-fetch the transaction from Flutterwave,
-compare its transaction ID, status, `tx_ref`, exact amount, currency, customer
-email, and order metadata, then use one atomic paid transition so retries cannot award
-rewards or fulfill an order twice. Pending payments remain pending for a later
-webhook; cancelled, failed, and abandoned payments are not fulfilled. See the
+compare its transaction ID, status, `tx_ref`, exact amount, currency, and any
+returned order ID or order number metadata, then use one atomic paid transition
+so retries cannot award rewards or fulfill an order twice. Customer email is not
+used as a payment identity check because provider verification responses may omit
+or normalize it.
+Pending payments remain pending for a later webhook; cancelled, failed, and
+abandoned payments are not fulfilled. A transaction lookup can reconcile an
+initialization whose result was lost, but diagnostic attempt/transaction records
+are best-effort and never block checkout or payment confirmation. See the
 [Flutterwave authentication docs](https://developer.flutterwave.com/docs/authentication)
 for dashboard and payment-mode details.
 
@@ -163,9 +166,8 @@ Payment attempts and safe processor diagnostics are available from the
 administrator Orders view. Diagnostics include the transaction/reference,
 amount/currency, payment method, issuing country/network when returned,
 Flutterwave/processor status and a normalized failure category. Full card
-numbers, CVVs, and authentication credentials are not stored. Paystack and
-Squad are represented as future gateway adapter options only; they are not
-configured or offered to customers, and no automatic gateway fallback occurs.
+numbers, CVVs, and authentication credentials are not stored. Only Flutterwave
+is configured and offered to customers; no automatic gateway fallback occurs.
 
 For a production Node.js server, build and start with:
 

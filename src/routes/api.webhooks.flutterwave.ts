@@ -4,9 +4,6 @@ import { z } from "zod";
 import { PaymentConfigurationError, PaymentVerificationError } from "../lib/payment-types";
 import {
   PaymentProviderError,
-  claimFlutterwaveWebhookEvent,
-  completeFlutterwaveWebhookEvent,
-  failFlutterwaveWebhookEvent,
   verifyAndFinalizeFlutterwavePayment,
   verifyFlutterwaveWebhookHash,
 } from "../lib/payments.server";
@@ -79,48 +76,16 @@ export const Route = createFileRoute("/api/webhooks/flutterwave")({
         if (!/^\d+$/.test(transactionId)) {
           return json({ received: false, error: "Invalid transaction ID." }, 400);
         }
-        const transactionStatus = payload.data.status?.trim().toLowerCase() ?? "";
-        if (!transactionStatus) {
-          return json({ received: false, error: "Missing transaction status." }, 400);
-        }
-
-        const claim = await claimFlutterwaveWebhookEvent({
-          eventType: payload.event,
-          transactionId,
-          transactionStatus,
-        });
-        if (claim !== "claimed") {
-          return json({ received: true, duplicate: true });
-        }
-
         try {
           const result = await verifyAndFinalizeFlutterwavePayment({
             transactionId,
             expectedTxRef: payload.data.tx_ref ?? null,
           });
           if (!result.successful && result.status === "pending") {
-            await failFlutterwaveWebhookEvent({
-              eventType: payload.event,
-              transactionId,
-              transactionStatus,
-              errorCode: "verification_pending",
-            });
             return json({ received: false, verified: false, status: "pending" }, 503);
           }
-          await completeFlutterwaveWebhookEvent({
-            eventType: payload.event,
-            transactionId,
-            transactionStatus,
-            orderId: result.orderId,
-          });
           return json({ received: true, verified: result.successful });
         } catch (error) {
-          await failFlutterwaveWebhookEvent({
-            eventType: payload.event,
-            transactionId,
-            transactionStatus,
-            errorCode: error instanceof Error ? error.name : "unknown_error",
-          });
           if (error instanceof PaymentVerificationError) {
             console.error("Flutterwave webhook verification rejected", error.message);
             return json({ received: true, verified: false });

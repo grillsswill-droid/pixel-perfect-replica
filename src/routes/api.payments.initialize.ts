@@ -151,7 +151,15 @@ export async function handleInitializePaymentRequest(request: Request): Promise<
       return json({ ok: false, error: providerErrorMessage(error), code: error.code }, 502);
     }
     console.error("Flutterwave initialization failed", error);
-    return json({ ok: false, error: "We couldn't start payment. Please try again." }, 500);
+    return json(
+      {
+        ok: false,
+        error:
+          "We couldn't confirm whether payment started. Don't retry yet; wait for confirmation or contact store support.",
+        code: "payment_outcome_unknown",
+      },
+      500,
+    );
   }
 }
 

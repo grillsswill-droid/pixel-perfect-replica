@@ -7,7 +7,6 @@ import {
   createFlutterwaveCheckout,
   flutterwaveCredentialMode,
   flutterwavePaymentOptions,
-  flutterwaveWebhookEventId,
   initializeFlutterwavePaymentSchema,
   paymentOutcome,
   paymentFailureSource,
@@ -220,6 +219,29 @@ describe("Flutterwave initialization API route", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("does not tell customers to retry when initialization fails unexpectedly", async () => {
+    vi.stubEnv("FLW_SECRET_KEY", "FLWSECK-live-unit-test-X");
+    vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
+    vi.spyOn(mongodb, "getMongoDatabase").mockRejectedValue(new Error("database unavailable"));
+    const logMock = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const response = await handleInitializePaymentRequest(
+      new Request("https://grill-swill.vercel.app/api/payments/initialize", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(validPayment),
+      }),
+    );
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: false,
+      code: "payment_outcome_unknown",
+      error: expect.stringContaining("Don't retry yet"),
+    });
+    expect(logMock).toHaveBeenCalledWith("Flutterwave initialization failed", expect.any(Error));
+  });
+
   it.each([
     { label: "missing", secretKey: undefined, code: "missing_secret_key" },
     { label: "public", secretKey: "FLWPUBK-live-unit-test-X", code: "invalid_secret_key" },
@@ -314,22 +336,6 @@ describe("Flutterwave webhook verification", () => {
     expect(verifyFlutterwaveWebhookHash("test-webhook-secret")).toBe(true);
     expect(verifyFlutterwaveWebhookHash("wrong-secret")).toBe(false);
     expect(verifyFlutterwaveWebhookHash(null)).toBe(false);
-  });
-
-  it("deduplicates retries without suppressing later status transitions", () => {
-    const failed = flutterwaveWebhookEventId({
-      eventType: "charge.completed",
-      transactionId: "12345",
-      transactionStatus: "failed",
-    });
-    const successful = flutterwaveWebhookEventId({
-      eventType: "charge.completed",
-      transactionId: "12345",
-      transactionStatus: "successful",
-    });
-
-    expect(failed).toBe("charge.completed:12345:failed");
-    expect(successful).not.toBe(failed);
   });
 });
 
@@ -642,7 +648,7 @@ describe("Flutterwave transaction verification", () => {
     card: { last_4digits: "4242" },
   };
 
-  it("matches ID, reference, exact amount, currency, customer and order metadata", () => {
+  it("matches ID, reference, exact amount, currency and order metadata", () => {
     expect(
       assertFlutterwaveTransactionMatchesOrder(successfulTransaction, paymentOrder, "12345"),
     ).toMatchObject({
@@ -655,7 +661,7 @@ describe("Flutterwave transaction verification", () => {
     });
   });
 
-  it("rejects amount and customer mismatches", () => {
+  it("rejects amount mismatches without requiring an exact customer email", () => {
     expect(() =>
       assertFlutterwaveTransactionMatchesOrder(
         { ...successfulTransaction, amount: 41.5 },
@@ -669,7 +675,20 @@ describe("Flutterwave transaction verification", () => {
         paymentOrder,
         "12345",
       ),
-    ).toThrow("customer did not match");
+    ).not.toThrow();
+  });
+
+  it("rejects conflicting order metadata", () => {
+    expect(() =>
+      assertFlutterwaveTransactionMatchesOrder(
+        {
+          ...successfulTransaction,
+          meta: { ...successfulTransaction.meta, order_number: 9999 },
+        },
+        paymentOrder,
+        "12345",
+      ),
+    ).toThrow(PaymentVerificationError);
   });
 
   it("preserves pending and treats abandoned payments as cancelled", () => {
@@ -681,5 +700,11 @@ describe("Flutterwave transaction verification", () => {
     expect(callbackPaymentStatus("abandoned")).toBe("cancelled");
     expect(callbackPaymentStatus("failed")).toBe("failed");
     expect(callbackPaymentStatus("successful")).toBeNull();
+  });
+
+  it("rejects provider statuses that cannot safely be classified", () => {
+    expect(() => paymentOutcome({ ...successfulTransaction, status: "reversed" })).toThrow(
+      PaymentVerificationError,
+    );
   });
 });

@@ -1,15 +1,13 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 
-import type { ClientSession, Db } from "mongodb";
+import type { Db } from "mongodb";
 import { z } from "zod";
 
 import type { CategoryId, MenuItem, OrderLineSnapshot } from "./menu-types";
 import type {
-  AdminLogDocument,
   GuestDocument,
   OrderDocument,
   PaymentAttemptDocument,
-  PaymentEventDocument,
   PaymentTransactionDocument,
   UserDocument,
 } from "./mongodb.server";
@@ -23,7 +21,6 @@ import {
   type PaymentAttemptDiagnostic,
   type PaymentFailureCategory,
   type PaymentFailureSource,
-  type PaymentGatewayAdapter,
   type PaymentTransactionDiagnostic,
   centsToDecimal,
   decimalToCents,
@@ -51,6 +48,7 @@ const FLUTTERWAVE_CHECKOUT_HOST = "checkout.flutterwave.com";
 const FLUTTERWAVE_CHECKOUT_PATH_PREFIX = "/v3/hosted/pay/";
 const FLUTTERWAVE_CHECKOUT_SESSION_MINUTES = 30;
 const FLUTTERWAVE_MAX_RETRY_ATTEMPTS = 1;
+const FLUTTERWAVE_UNKNOWN_ATTEMPT_GRACE_MS = 60 * 60_000;
 const PHONE_PATTERN = /^[\d\s()+.-]{10,20}$/;
 
 const checkoutLineSchema = z.object({
@@ -134,6 +132,15 @@ const flutterwaveCheckoutPayloadSchema = z
       .strict(),
   })
   .strict();
+
+const flutterwaveTransactionListSchema = z.array(
+  z
+    .object({
+      id: z.union([z.string(), z.number()]),
+      tx_ref: z.string(),
+    })
+    .passthrough(),
+);
 
 /** JSON body accepted by POST /api/payments/initialize. */
 export const initializeFlutterwavePaymentSchema = z
@@ -401,22 +408,25 @@ async function flutterwaveRequest<T>(path: string, init: RequestInit = {}): Prom
   if (init.body) headers.set("content-type", "application/json");
 
   let response: Response;
+  let text: string;
   try {
     response = await fetch(`${FLUTTERWAVE_API_URL}${path}`, {
       ...init,
       headers,
       signal: init.signal ?? AbortSignal.timeout(25_000),
     });
+    text = await response.text();
   } catch (error) {
+    const timedOut =
+      error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     throw new PaymentProviderError(
-      error instanceof Error && error.name === "TimeoutError"
+      timedOut
         ? "Flutterwave timed out. Please try again."
         : "Flutterwave could not be reached. Please try again.",
-      error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network_error",
+      timedOut ? "timeout" : "network_error",
     );
   }
 
-  const text = await response.text();
   let payload: FlutterwaveEnvelope<T> = {};
   if (text) {
     try {
@@ -689,87 +699,103 @@ async function persistPaymentAttempt(
   fields: Partial<PaymentAttemptDiagnostic>,
   requestId?: string,
 ): Promise<void> {
-  const { db } = await getMongoDatabase();
-  const now = new Date().toISOString();
-  const initial = newPaymentAttempt(order, reference, now);
-  const safeFields = Object.fromEntries(
-    Object.entries(fields).filter(([, value]) => value !== undefined),
-  ) as Partial<PaymentAttemptDiagnostic>;
-  await collection<PaymentAttemptDocument>(db, "payment_attempts").updateOne(
-    { provider: "flutterwave", reference },
-    {
-      $set: {
-        order_id: order.id,
-        amount_cents: order.total_cents,
-        currency: order.currency,
-        expected_amount_cents: order.total_cents,
-        expected_currency: order.currency,
-        updated_at: now,
-        ...safeFields,
+  try {
+    const { db } = await getMongoDatabase();
+    const now = new Date().toISOString();
+    const initial = newPaymentAttempt(order, reference, now);
+    const safeFields = Object.fromEntries(
+      Object.entries(fields).filter(([, value]) => value !== undefined),
+    ) as Partial<PaymentAttemptDiagnostic>;
+    await collection<PaymentAttemptDocument>(db, "payment_attempts").updateOne(
+      { provider: "flutterwave", reference },
+      {
+        $set: {
+          order_id: order.id,
+          amount_cents: order.total_cents,
+          currency: order.currency,
+          expected_amount_cents: order.total_cents,
+          expected_currency: order.currency,
+          updated_at: now,
+          ...safeFields,
+        },
+        $setOnInsert: {
+          id: initial.id,
+          payment_method: initial.payment_method,
+          created_at: initial.created_at,
+        },
+        ...(requestId ? { $addToSet: { request_ids: requestId } } : {}),
       },
-      $setOnInsert: {
-        id: initial.id,
-        payment_method: initial.payment_method,
-        created_at: initial.created_at,
-      },
-      ...(requestId ? { $addToSet: { request_ids: requestId } } : {}),
-    },
-    { upsert: true },
-  );
+      { upsert: true },
+    );
+  } catch (error) {
+    console.error("Flutterwave payment-attempt diagnostics could not be saved", {
+      reference,
+      error,
+    });
+  }
 }
 
 async function persistPaymentTransactionDiagnostic(
-  db: Db,
   order: OrderDocument,
   outcome: ProviderPaymentOutcome,
   status: PaymentTransactionDiagnostic["status"],
   failureCategory?: PaymentFailureCategory,
   failureSource?: PaymentFailureSource,
-  session?: ClientSession,
 ): Promise<void> {
   const transactionId = outcome.transactionId;
   if (!transactionId || !/^\d+$/.test(transactionId)) {
-    throw new PaymentVerificationError("Flutterwave returned an invalid transaction ID.");
+    console.error("Flutterwave transaction diagnostics skipped for an invalid transaction ID", {
+      orderId: order.id,
+    });
+    return;
   }
 
-  const now = new Date().toISOString();
-  const processorResponseMessage = safeDiagnosticText(outcome.processorResponseMessage);
-  const cardIssuerCountry = safeDiagnosticText(outcome.cardIssuerCountry, 80);
-  const cardNetwork = safeDiagnosticText(outcome.cardNetwork, 80);
-  const fields: Omit<PaymentTransactionDiagnostic, "id" | "created_at"> = {
-    provider: "flutterwave",
-    order_id: order.id,
-    reference: outcome.providerReference,
-    transaction_id: transactionId,
-    amount_cents: outcome.amountCents ?? order.total_cents,
-    currency: outcome.currency ?? order.currency,
-    expected_amount_cents: order.total_cents,
-    expected_currency: order.currency,
-    payment_method: outcome.paymentMethod ?? "Flutterwave",
-    status,
-    ...(outcome.providerStatus ? { provider_status: outcome.providerStatus } : {}),
-    ...(outcome.processorResponseCode
-      ? { processor_response_code: outcome.processorResponseCode }
-      : {}),
-    ...(processorResponseMessage ? { processor_response_message: processorResponseMessage } : {}),
-    ...(cardIssuerCountry ? { card_issuer_country: cardIssuerCountry } : {}),
-    ...(cardNetwork ? { card_network: cardNetwork } : {}),
-    ...(failureCategory ? { failure_category: failureCategory } : {}),
-    ...(failureSource ? { failure_source: failureSource } : {}),
-    updated_at: now,
-  };
-  await collection<PaymentTransactionDocument>(db, "payment_transactions").updateOne(
-    { provider: "flutterwave", transaction_id: transactionId },
-    {
-      $set: fields,
-      $setOnInsert: {
-        id: randomUUID(),
-        created_at: now,
+  try {
+    const { db } = await getMongoDatabase();
+    const now = new Date().toISOString();
+    const processorResponseMessage = safeDiagnosticText(outcome.processorResponseMessage);
+    const cardIssuerCountry = safeDiagnosticText(outcome.cardIssuerCountry, 80);
+    const cardNetwork = safeDiagnosticText(outcome.cardNetwork, 80);
+    const fields: Omit<PaymentTransactionDiagnostic, "id" | "created_at"> = {
+      provider: "flutterwave",
+      order_id: order.id,
+      reference: outcome.providerReference,
+      transaction_id: transactionId,
+      amount_cents: outcome.amountCents ?? order.total_cents,
+      currency: outcome.currency ?? order.currency,
+      expected_amount_cents: order.total_cents,
+      expected_currency: order.currency,
+      payment_method: outcome.paymentMethod ?? "Flutterwave",
+      status,
+      ...(outcome.providerStatus ? { provider_status: outcome.providerStatus } : {}),
+      ...(outcome.processorResponseCode
+        ? { processor_response_code: outcome.processorResponseCode }
+        : {}),
+      ...(processorResponseMessage ? { processor_response_message: processorResponseMessage } : {}),
+      ...(cardIssuerCountry ? { card_issuer_country: cardIssuerCountry } : {}),
+      ...(cardNetwork ? { card_network: cardNetwork } : {}),
+      ...(failureCategory ? { failure_category: failureCategory } : {}),
+      ...(failureSource ? { failure_source: failureSource } : {}),
+      updated_at: now,
+    };
+    await collection<PaymentTransactionDocument>(db, "payment_transactions").updateOne(
+      { provider: "flutterwave", transaction_id: transactionId },
+      {
+        $set: fields,
+        $setOnInsert: {
+          id: randomUUID(),
+          created_at: now,
+        },
+        ...(status === "paid" ? { $unset: { failure_category: "", failure_source: "" } } : {}),
       },
-      ...(status === "paid" ? { $unset: { failure_category: "", failure_source: "" } } : {}),
-    },
-    { upsert: true, ...(session ? { session } : {}) },
-  );
+      { upsert: true },
+    );
+  } catch (error) {
+    console.error("Flutterwave transaction diagnostics could not be saved", {
+      transactionId,
+      error,
+    });
+  }
 }
 
 function reusableFlutterwaveCheckout(order: OrderDocument): string | null {
@@ -793,6 +819,82 @@ function reusableFlutterwaveCheckout(order: OrderDocument): string | null {
   return Number.isFinite(expiry) && expiry > Date.now() ? checkoutUrl : null;
 }
 
+async function findFlutterwaveTransactionId(
+  reference: string,
+  startedAt: string,
+): Promise<string | null> {
+  const timestamp = Date.parse(startedAt);
+  if (!Number.isFinite(timestamp) || timestamp > Date.now()) {
+    throw new PaymentVerificationError("The payment attempt has an invalid start time.");
+  }
+
+  const query = new URLSearchParams({
+    from: new Date(timestamp - 24 * 60 * 60_000).toISOString().slice(0, 10),
+    to: new Date().toISOString().slice(0, 10),
+    tx_ref: reference,
+  });
+  const response = await flutterwaveRequest<unknown>(`/transactions?${query}`);
+  const parsed = flutterwaveTransactionListSchema.safeParse(response);
+  if (!parsed.success) {
+    throw new PaymentProviderError(
+      "Flutterwave returned an invalid transaction lookup response.",
+      "invalid_response",
+    );
+  }
+
+  const ids = parsed.data
+    .filter((transaction) => transaction.tx_ref === reference)
+    .map((transaction) => String(transaction.id).trim());
+  if (ids.some((id) => !/^\d+$/.test(id))) {
+    throw new PaymentProviderError(
+      "Flutterwave returned a transaction without a valid ID.",
+      "invalid_response",
+    );
+  }
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length > 1) {
+    throw new PaymentVerificationError(
+      "Multiple Flutterwave transactions match the payment reference.",
+    );
+  }
+  return uniqueIds[0] ?? null;
+}
+
+function expiredPaymentAttempt(order: OrderDocument): boolean {
+  const startedAt = Date.parse(order.payment_updated_at ?? order.updated_at ?? order.created_at);
+  return (
+    Number.isFinite(startedAt) && Date.now() - startedAt >= FLUTTERWAVE_UNKNOWN_ATTEMPT_GRACE_MS
+  );
+}
+
+async function releaseUnmatchedPaymentAttempt(
+  db: Db,
+  order: OrderDocument,
+  reference: string,
+): Promise<boolean> {
+  const now = new Date().toISOString();
+  const result = await collection<OrderDocument>(db, "orders").updateOne(
+    {
+      id: order.id,
+      payment_status: order.payment_status,
+      payment_reference: reference,
+    },
+    {
+      $set: {
+        payment_status: "failed",
+        payment_failure_code: "initialization_transaction_not_found",
+        payment_updated_at: now,
+        updated_at: now,
+      },
+      $unset: {
+        payment_checkout_url: "",
+        payment_expires_at: "",
+      },
+    },
+  );
+  return result.modifiedCount === 1;
+}
+
 async function checkoutForExistingOrder(
   order: OrderDocument,
   reused: boolean,
@@ -814,43 +916,7 @@ async function checkoutForExistingOrder(
 
   const { db } = await getMongoDatabase();
   const orders = collection<OrderDocument>(db, "orders");
-  const previousAttempt = order.payment_reference
-    ? await collection<PaymentAttemptDocument>(db, "payment_attempts").findOne({
-        provider: "flutterwave",
-        reference: order.payment_reference,
-      })
-    : null;
-  const attemptCollection = collection<PaymentAttemptDocument>(db, "payment_attempts");
-  const requestAttempt = await attemptCollection.findOne({
-    provider: "flutterwave",
-    order_id: order.id,
-    request_ids: attemptRequestId,
-  });
   const reusableCheckout = reusableFlutterwaveCheckout(order);
-  if (requestAttempt) {
-    if (
-      reusableCheckout &&
-      requestAttempt.reference === order.payment_reference &&
-      order.payment_reference
-    ) {
-      return {
-        link: reusableCheckout,
-        orderId: order.id,
-        orderNumber: order.order_number,
-        txRef: order.payment_reference,
-        reused: true,
-      };
-    }
-    if (requestAttempt.status === "failed" || requestAttempt.status === "cancelled") {
-      throw new PaymentRequestError(
-        "This payment attempt has finished. Submit again to start a new payment attempt.",
-        "new_attempt_required",
-      );
-    }
-    throw new PaymentRequestError(
-      "This payment attempt was already submitted. Wait for its confirmation before trying again.",
-    );
-  }
   if (reusableCheckout && order.payment_reference) {
     await persistPaymentAttempt(
       order,
@@ -866,43 +932,85 @@ async function checkoutForExistingOrder(
       orderId: order.id,
       orderNumber: order.order_number,
       txRef: order.payment_reference,
-      reused,
+      reused: true,
     };
   }
 
-  if (order.payment_status === "processing") {
-    throw new PaymentRequestError(
-      "We couldn't confirm the previous payment attempt. Don't retry yet; wait for confirmation or contact support.",
-    );
-  }
-  if (
-    order.payment_status === "pending" &&
-    (Boolean(order.payment_checkout_url) || Boolean(previousAttempt))
-  ) {
-    throw new PaymentRequestError(
-      "This payment is still awaiting confirmation. Don't start another payment yet; wait for confirmation or contact support.",
-    );
-  }
-  if (!order.payment_reference || !order.payment_status) {
-    throw new PaymentConfigurationError("The pending order is missing payment state.");
+  const hasUnresolvedAttempt =
+    Boolean(order.payment_reference) &&
+    (order.payment_status === "processing" || order.payment_status === "pending");
+  if (hasUnresolvedAttempt && order.payment_reference) {
+    if (!expiredPaymentAttempt(order)) {
+      throw new PaymentRequestError(
+        "We couldn't confirm the previous payment attempt. Don't retry yet; wait for confirmation or contact support.",
+      );
+    }
+
+    try {
+      const transactionId = await findFlutterwaveTransactionId(
+        order.payment_reference,
+        order.payment_updated_at ?? order.created_at,
+      );
+      if (transactionId) {
+        await verifyAndFinalizeFlutterwavePayment({
+          transactionId,
+          expectedTxRef: order.payment_reference,
+          expectedOrderId: order.id,
+        });
+      } else {
+        await releaseUnmatchedPaymentAttempt(db, order, order.payment_reference);
+      }
+    } catch (error) {
+      if (!(error instanceof PaymentProviderError || error instanceof PaymentVerificationError)) {
+        throw error;
+      }
+      console.error("Flutterwave payment reconciliation failed", {
+        orderId: order.id,
+        reference: order.payment_reference,
+        error: error.message,
+      });
+      throw new PaymentRequestError(
+        "We couldn't confirm the previous payment attempt. Don't retry yet; contact store support.",
+      );
+    }
+
+    const latest = await orders.findOne({ id: order.id });
+    if (!latest) throw new PaymentRequestError("The payment order is no longer available.");
+    return checkoutForExistingOrder(latest, true, attemptRequestId);
   }
 
-  const retryingTerminalAttempt =
-    order.payment_status === "failed" || order.payment_status === "cancelled";
-  const txRef = retryingTerminalAttempt
-    ? newFlutterwaveTransactionReference()
-    : order.payment_reference;
+  if (order.payment_status === "failed" || order.payment_status === "cancelled") {
+    if (order.payment_attempt_request_id === attemptRequestId) {
+      throw new PaymentRequestError(
+        "This payment attempt has finished. Submit again to start a new payment attempt.",
+        "new_attempt_required",
+      );
+    }
+  } else if (
+    order.payment_status !== "not_charged" &&
+    !(order.payment_status === "pending" && !order.payment_reference)
+  ) {
+    throw new PaymentRequestError(
+      "This order can't start another payment yet. Contact store support if you need help.",
+    );
+  }
+
+  const txRef = newFlutterwaveTransactionReference();
   const claimedAt = new Date().toISOString();
   const claimed = await orders.updateOne(
     {
       id: order.id,
       payment_status: order.payment_status,
-      payment_reference: order.payment_reference,
+      ...(order.payment_reference
+        ? { payment_reference: order.payment_reference }
+        : { payment_reference: { $exists: false } }),
     },
     {
       $set: {
         payment_status: "processing",
         payment_reference: txRef,
+        payment_reference_history: [...(order.payment_reference_history ?? []), txRef],
+        payment_attempt_request_id: attemptRequestId,
         payment_updated_at: claimedAt,
         updated_at: claimedAt,
       },
@@ -923,24 +1031,14 @@ async function checkoutForExistingOrder(
     ...order,
     payment_status: "processing",
     payment_reference: txRef,
+    payment_attempt_request_id: attemptRequestId,
+    payment_reference_history: [...(order.payment_reference_history ?? []), txRef],
     payment_updated_at: claimedAt,
     updated_at: claimedAt,
   };
-  await persistPaymentAttempt(
-    attemptOrder,
-    txRef,
-    {
-      status: "processing",
-    },
-    attemptRequestId,
-  );
-
-  const claimedOrder: OrderDocument = {
-    ...attemptOrder,
-  };
 
   try {
-    const checkout = await flutterwaveGateway.createCheckout(claimedOrder);
+    const checkout = await createFlutterwaveCheckout(attemptOrder);
     const now = new Date().toISOString();
     const stored = await orders.updateOne(
       { id: order.id, payment_status: "processing", payment_reference: txRef },
@@ -955,15 +1053,6 @@ async function checkoutForExistingOrder(
         $unset: { payment_failure_code: "" },
       },
     );
-    await persistPaymentAttempt(
-      claimedOrder,
-      txRef,
-      {
-        status: "pending",
-        payment_method: "Flutterwave hosted checkout",
-      },
-      attemptRequestId,
-    );
     if (!stored.modifiedCount) {
       const latest = await orders.findOne({ id: order.id });
       if (latest?.payment_status === "paid") {
@@ -971,6 +1060,15 @@ async function checkoutForExistingOrder(
       }
       throw new PaymentRequestError("The payment checkout state changed. Please try again.");
     }
+    await persistPaymentAttempt(
+      attemptOrder,
+      txRef,
+      {
+        status: "pending",
+        payment_method: "Flutterwave hosted checkout",
+      },
+      attemptRequestId,
+    );
     return {
       link: checkout.checkoutUrl,
       orderId: order.id,
@@ -995,11 +1093,40 @@ async function checkoutForExistingOrder(
         error.providerStatus >= 400 &&
         error.providerStatus < 500 &&
         ![408, 409, 429].includes(error.providerStatus));
+    const attemptState = await orders.updateOne(
+      { id: order.id, payment_status: "processing", payment_reference: txRef },
+      {
+        $set: {
+          payment_status: rejectedBeforePayment ? "failed" : "processing",
+          payment_failure_code: rejectedBeforePayment
+            ? "initialization_failed"
+            : "initialization_status_unknown",
+          payment_updated_at: now,
+          updated_at: now,
+        },
+      },
+    );
+    if (!attemptState.modifiedCount) {
+      const current = await orders.findOne({ id: order.id });
+      if (current?.payment_status === "paid") {
+        return checkoutForExistingOrder(current, true, attemptRequestId);
+      }
+      if (
+        !rejectedBeforePayment ||
+        current?.payment_reference !== txRef ||
+        (current.payment_status !== "failed" && current.payment_status !== "cancelled")
+      ) {
+        throw new PaymentRequestError(
+          "We couldn't confirm whether Flutterwave started the payment. Don't retry yet; contact store support.",
+          "payment_outcome_unknown",
+        );
+      }
+    }
     const failureCategory: PaymentFailureCategory = rejectedBeforePayment
       ? "initialization_error"
       : "unknown";
     await persistPaymentAttempt(
-      claimedOrder,
+      attemptOrder,
       txRef,
       {
         status: rejectedBeforePayment ? "failed" : "unknown",
@@ -1015,26 +1142,16 @@ async function checkoutForExistingOrder(
       },
       attemptRequestId,
     );
-    await orders.updateOne(
-      { id: order.id, payment_status: "processing", payment_reference: txRef },
-      {
-        $set: {
-          payment_status: rejectedBeforePayment ? "failed" : "processing",
-          payment_failure_code: rejectedBeforePayment
-            ? "initialization_failed"
-            : "initialization_status_unknown",
-          payment_updated_at: now,
-          updated_at: now,
-        },
-      },
-    );
     if (rejectedBeforePayment) {
       throw new PaymentRequestError(
         "Flutterwave couldn't start this payment. You may submit again to start a new attempt.",
         "new_attempt_required",
       );
     }
-    throw error;
+    throw new PaymentRequestError(
+      "We couldn't confirm whether Flutterwave started the payment. Don't retry yet; contact store support.",
+      "payment_outcome_unknown",
+    );
   }
 }
 
@@ -1062,7 +1179,6 @@ export async function initializeFlutterwavePayment(
 
   const prepared = await prepareOrder(db, data);
   const orderId = randomUUID();
-  const txRef = newFlutterwaveTransactionReference();
   const session = client.startSession();
   let createdOrder: OrderDocument | null = null;
 
@@ -1165,8 +1281,7 @@ export async function initializeFlutterwavePayment(
         points_earned: totals.pointsEarned,
         payment_method: "Flutterwave Standard",
         payment_provider: "flutterwave",
-        payment_status: "pending",
-        payment_reference: txRef,
+        payment_status: "not_charged",
         payment_amount_cents: totals.totalCents,
         payment_currency: "USD",
         payment_updated_at: now,
@@ -1177,20 +1292,6 @@ export async function initializeFlutterwavePayment(
         updated_at: now,
       };
       await orders.insertOne(order, { session });
-      await collection<AdminLogDocument>(db, "admin_logs").insertOne(
-        {
-          id: randomUUID(),
-          admin_id: null,
-          action: "payment_order_created",
-          details: {
-            order_id: order.id,
-            order_number: order.order_number,
-            provider: "flutterwave",
-          },
-          created_at: now,
-        },
-        { session },
-      );
       createdOrder = order;
     });
   } catch (error) {
@@ -1224,14 +1325,12 @@ async function verifyFlutterwaveTransaction(
 
 export function paymentOutcome(transaction: FlutterwaveTransaction): ProviderPaymentOutcome {
   const rawStatus = transaction.status?.trim().toLowerCase() ?? "";
-  const status =
-    rawStatus === "successful"
-      ? "paid"
-      : rawStatus.includes("cancel") || rawStatus === "abandoned"
-        ? "cancelled"
-        : rawStatus === "pending" || rawStatus === "processing"
-          ? rawStatus
-          : "failed";
+  let status: ProviderPaymentOutcome["status"];
+  if (rawStatus === "successful") status = "paid";
+  else if (rawStatus === "pending" || rawStatus === "processing") status = rawStatus;
+  else if (rawStatus.includes("cancel") || rawStatus === "abandoned") status = "cancelled";
+  else if (rawStatus === "failed" || rawStatus === "declined") status = "failed";
+  else throw new PaymentVerificationError("Flutterwave returned an unknown transaction status.");
   const last4 = transaction.card?.last_4digits?.replace(/\D/g, "").slice(-4);
   const cardIssuerCountry = safeDiagnosticText(
     transaction.card?.issuer_country ?? transaction.card?.country,
@@ -1266,13 +1365,6 @@ export function paymentOutcome(transaction: FlutterwaveTransaction): ProviderPay
     ...(last4?.length === 4 ? { last4 } : {}),
   };
 }
-
-const flutterwaveGateway: PaymentGatewayAdapter<OrderDocument, FlutterwaveTransaction> = {
-  provider: "flutterwave",
-  createCheckout: createFlutterwaveCheckout,
-  verify: verifyFlutterwaveTransaction,
-  normalize: paymentOutcome,
-};
 
 export function classifyFlutterwaveFailure(
   transaction: FlutterwaveTransaction,
@@ -1362,12 +1454,15 @@ export function assertFlutterwaveTransactionMatchesOrder(
   if (outcome.currency !== order.currency) {
     throw new PaymentVerificationError("The verified payment currency did not match the order.");
   }
-  const customerEmail = transaction.customer?.email?.trim().toLowerCase() ?? "";
-  if (!order.customer_email || customerEmail !== order.customer_email.trim().toLowerCase()) {
-    throw new PaymentVerificationError("The verified payment customer did not match the order.");
-  }
   const metadataOrderId = transaction.meta?.order_id?.trim();
   if (metadataOrderId && metadataOrderId !== order.id) {
+    throw new PaymentVerificationError("The verified payment metadata did not match the order.");
+  }
+  const metadataOrderNumber = transaction.meta?.order_number;
+  if (
+    metadataOrderNumber !== undefined &&
+    String(metadataOrderNumber) !== String(order.order_number)
+  ) {
     throw new PaymentVerificationError("The verified payment metadata did not match the order.");
   }
   return outcome;
@@ -1378,22 +1473,22 @@ async function findFlutterwaveOrder(
   txRef: string,
   expectedOrderId?: string,
 ): Promise<OrderDocument | null> {
-  const attempt = await collection<PaymentAttemptDocument>(db, "payment_attempts").findOne({
+  const orders = collection<OrderDocument>(db, "orders");
+  const current = await orders.findOne({
+    payment_provider: "flutterwave",
+    $or: [{ payment_reference: txRef }, { payment_reference_history: txRef }],
+    ...(expectedOrderId ? { id: expectedOrderId } : {}),
+  });
+  if (current) return current;
+
+  const legacyAttempt = await collection<PaymentAttemptDocument>(db, "payment_attempts").findOne({
     provider: "flutterwave",
     reference: txRef,
     ...(expectedOrderId ? { order_id: expectedOrderId } : {}),
   });
-  if (attempt) {
-    return collection<OrderDocument>(db, "orders").findOne({
-      payment_provider: "flutterwave",
-      id: attempt.order_id,
-    });
-  }
-  return collection<OrderDocument>(db, "orders").findOne({
-    payment_provider: "flutterwave",
-    payment_reference: txRef,
-    ...(expectedOrderId ? { id: expectedOrderId } : {}),
-  });
+  return legacyAttempt
+    ? orders.findOne({ payment_provider: "flutterwave", id: legacyAttempt.order_id })
+    : null;
 }
 
 async function markUnsuccessfulPayment(
@@ -1408,32 +1503,6 @@ async function markUnsuccessfulPayment(
   const now = new Date().toISOString();
   const failureCategory = failureCategoryOverride ?? classifyFlutterwaveFailure(transaction);
   const failureSource = paymentFailureSource(failureCategory);
-  await persistPaymentAttempt(order, outcome.providerReference, {
-    ...(outcome.transactionId ? { transaction_id: outcome.transactionId } : {}),
-    ...(outcome.amountCents !== undefined ? { amount_cents: outcome.amountCents } : {}),
-    ...(outcome.currency ? { currency: outcome.currency } : {}),
-    payment_method: outcome.paymentMethod ?? "Flutterwave",
-    status,
-    ...(outcome.providerStatus ? { provider_status: outcome.providerStatus } : {}),
-    ...(outcome.processorResponseCode
-      ? { processor_response_code: outcome.processorResponseCode }
-      : {}),
-    ...(outcome.processorResponseMessage
-      ? { processor_response_message: outcome.processorResponseMessage }
-      : {}),
-    ...(outcome.cardIssuerCountry ? { card_issuer_country: outcome.cardIssuerCountry } : {}),
-    ...(outcome.cardNetwork ? { card_network: outcome.cardNetwork } : {}),
-    failure_category: failureCategory,
-    failure_source: failureSource,
-  });
-  await persistPaymentTransactionDiagnostic(
-    db,
-    order,
-    outcome,
-    status,
-    failureCategory,
-    failureSource,
-  );
   const statusHistory = [
     ...(order.status_history ?? [{ status: order.status, updated_at: order.created_at }]),
     ...(order.status === "cancelled" ? [] : [{ status: "cancelled" as const, updated_at: now }]),
@@ -1457,6 +1526,25 @@ async function markUnsuccessfulPayment(
       },
     );
   }
+  await persistPaymentAttempt(order, outcome.providerReference, {
+    ...(outcome.transactionId ? { transaction_id: outcome.transactionId } : {}),
+    ...(outcome.amountCents !== undefined ? { amount_cents: outcome.amountCents } : {}),
+    ...(outcome.currency ? { currency: outcome.currency } : {}),
+    payment_method: outcome.paymentMethod ?? "Flutterwave",
+    status,
+    ...(outcome.providerStatus ? { provider_status: outcome.providerStatus } : {}),
+    ...(outcome.processorResponseCode
+      ? { processor_response_code: outcome.processorResponseCode }
+      : {}),
+    ...(outcome.processorResponseMessage
+      ? { processor_response_message: outcome.processorResponseMessage }
+      : {}),
+    ...(outcome.cardIssuerCountry ? { card_issuer_country: outcome.cardIssuerCountry } : {}),
+    ...(outcome.cardNetwork ? { card_network: outcome.cardNetwork } : {}),
+    failure_category: failureCategory,
+    failure_source: failureSource,
+  });
+  await persistPaymentTransactionDiagnostic(order, outcome, status, failureCategory, failureSource);
   return failureCategory;
 }
 
@@ -1467,17 +1555,6 @@ async function markPendingPayment(
 ) {
   const { db } = await getMongoDatabase();
   const now = new Date().toISOString();
-  await persistPaymentAttempt(order, outcome.providerReference, {
-    ...(outcome.transactionId ? { transaction_id: outcome.transactionId } : {}),
-    ...(outcome.amountCents !== undefined ? { amount_cents: outcome.amountCents } : {}),
-    ...(outcome.currency ? { currency: outcome.currency } : {}),
-    payment_method: outcome.paymentMethod ?? "Flutterwave",
-    status,
-    ...(outcome.providerStatus ? { provider_status: outcome.providerStatus } : {}),
-    ...(outcome.cardIssuerCountry ? { card_issuer_country: outcome.cardIssuerCountry } : {}),
-    ...(outcome.cardNetwork ? { card_network: outcome.cardNetwork } : {}),
-  });
-  await persistPaymentTransactionDiagnostic(db, order, outcome, status);
   if (order.payment_reference === outcome.providerReference) {
     await collection<OrderDocument>(db, "orders").updateOne(
       {
@@ -1495,6 +1572,17 @@ async function markPendingPayment(
       },
     );
   }
+  await persistPaymentAttempt(order, outcome.providerReference, {
+    ...(outcome.transactionId ? { transaction_id: outcome.transactionId } : {}),
+    ...(outcome.amountCents !== undefined ? { amount_cents: outcome.amountCents } : {}),
+    ...(outcome.currency ? { currency: outcome.currency } : {}),
+    payment_method: outcome.paymentMethod ?? "Flutterwave",
+    status,
+    ...(outcome.providerStatus ? { provider_status: outcome.providerStatus } : {}),
+    ...(outcome.cardIssuerCountry ? { card_issuer_country: outcome.cardIssuerCountry } : {}),
+    ...(outcome.cardNetwork ? { card_network: outcome.cardNetwork } : {}),
+  });
+  await persistPaymentTransactionDiagnostic(order, outcome, status);
 }
 
 async function applySuccessfulFlutterwavePayment(
@@ -1509,22 +1597,17 @@ async function applySuccessfulFlutterwavePayment(
   const { client, db } = await getMongoDatabase();
   const session = client.startSession();
   let alreadyProcessed = false;
+  let duplicateTransaction = false;
 
   try {
     await session.withTransaction(async () => {
       alreadyProcessed = false;
       const orders = collection<OrderDocument>(db, "orders");
-      const attempts = collection<PaymentAttemptDocument>(db, "payment_attempts");
       const current = await orders.findOne({ id: order.id }, { session });
       if (!current) throw new PaymentVerificationError("The order could not be found.");
-
-      const currentAttempt = await attempts.findOne(
-        { provider: "flutterwave", reference: outcome.providerReference },
-        { session },
-      );
       if (
-        (currentAttempt && currentAttempt.order_id !== current.id) ||
-        (!currentAttempt && current.payment_reference !== outcome.providerReference)
+        current.payment_reference !== outcome.providerReference &&
+        !current.payment_reference_history?.includes(outcome.providerReference)
       ) {
         throw new PaymentVerificationError(
           "The verified payment attempt did not match this order.",
@@ -1533,41 +1616,7 @@ async function applySuccessfulFlutterwavePayment(
 
       if (current.payment_status === "paid") {
         if (current.payment_transaction_id && current.payment_transaction_id !== transactionId) {
-          const duplicateAt = new Date().toISOString();
-          await attempts.updateOne(
-            { provider: "flutterwave", reference: outcome.providerReference },
-            {
-              $set: {
-                order_id: current.id,
-                transaction_id: transactionId,
-                amount_cents: outcome.amountCents ?? current.total_cents,
-                currency: outcome.currency || current.currency,
-                expected_amount_cents: current.total_cents,
-                expected_currency: current.currency,
-                payment_method: outcome.paymentMethod ?? "Flutterwave",
-                status: "paid",
-                failure_category: "verification_mismatch",
-                failure_source: "unknown",
-                processor_response_message:
-                  "A second verified payment was received for an order already paid.",
-                updated_at: duplicateAt,
-              },
-              $setOnInsert: {
-                id: randomUUID(),
-                created_at: duplicateAt,
-              },
-            },
-            { upsert: true, session },
-          );
-          await persistPaymentTransactionDiagnostic(
-            db,
-            current,
-            outcome,
-            "paid",
-            "verification_mismatch",
-            "unknown",
-            session,
-          );
+          duplicateTransaction = true;
           alreadyProcessed = true;
           return;
         }
@@ -1575,22 +1624,6 @@ async function applySuccessfulFlutterwavePayment(
         return;
       }
 
-      const transactionOwner = await attempts.findOne(
-        { provider: "flutterwave", transaction_id: transactionId },
-        { session },
-      );
-      const providerTransactionOwner = await collection<PaymentTransactionDocument>(
-        db,
-        "payment_transactions",
-      ).findOne({ provider: "flutterwave", transaction_id: transactionId }, { session });
-      if (
-        (transactionOwner && transactionOwner.order_id !== current.id) ||
-        (providerTransactionOwner && providerTransactionOwner.order_id !== current.id)
-      ) {
-        throw new PaymentVerificationError(
-          "This Flutterwave transaction was already applied to another order.",
-        );
-      }
       const legacyTransactionOwner = await orders.findOne(
         { payment_transaction_id: transactionId, id: { $ne: current.id } },
         { session },
@@ -1617,7 +1650,6 @@ async function applySuccessfulFlutterwavePayment(
             ...(outcome.last4 ? { payment_last4: outcome.last4 } : {}),
             payment_updated_at: now,
             commerce_effects_status: "applied",
-            created_at: now,
             updated_at: now,
           },
           $unset: { payment_failure_code: "" },
@@ -1628,51 +1660,7 @@ async function applySuccessfulFlutterwavePayment(
         alreadyProcessed = true;
         return;
       }
-      await attempts.updateOne(
-        { provider: "flutterwave", reference: outcome.providerReference },
-        {
-          $set: {
-            order_id: current.id,
-            transaction_id: transactionId,
-            amount_cents: outcome.amountCents ?? current.total_cents,
-            currency: outcome.currency || current.currency,
-            expected_amount_cents: current.total_cents,
-            expected_currency: current.currency,
-            payment_method: outcome.paymentMethod ?? "Flutterwave",
-            status: "paid",
-            ...(outcome.providerStatus ? { provider_status: outcome.providerStatus } : {}),
-            ...(outcome.processorResponseCode
-              ? { processor_response_code: outcome.processorResponseCode }
-              : {}),
-            ...(outcome.processorResponseMessage
-              ? { processor_response_message: outcome.processorResponseMessage }
-              : {}),
-            ...(outcome.cardIssuerCountry
-              ? { card_issuer_country: outcome.cardIssuerCountry }
-              : {}),
-            ...(outcome.cardNetwork ? { card_network: outcome.cardNetwork } : {}),
-            updated_at: now,
-          },
-          $setOnInsert: {
-            id: randomUUID(),
-            created_at: now,
-          },
-          $unset: { failure_category: "", failure_source: "" },
-        },
-        { upsert: true, session },
-      );
-      await persistPaymentTransactionDiagnostic(
-        db,
-        current,
-        outcome,
-        "paid",
-        undefined,
-        undefined,
-        session,
-      );
 
-      // Financial side effects live in the same transaction as the paid transition so
-      // redirect verification and webhook delivery cannot award points twice.
       const guests = collection<GuestDocument>(db, "guests");
       const guest = await guests.findOne({ id: current.guest_id }, { session });
       const currentPoints = guest?.points ?? 0;
@@ -1708,22 +1696,6 @@ async function applySuccessfulFlutterwavePayment(
         },
         { upsert: true, session },
       );
-
-      await collection<AdminLogDocument>(db, "admin_logs").insertOne(
-        {
-          id: randomUUID(),
-          admin_id: null,
-          action: "payment_completed",
-          details: {
-            order_id: current.id,
-            order_number: current.order_number,
-            provider: "flutterwave",
-            transaction_id: transactionId,
-          },
-          created_at: now,
-        },
-        { session },
-      );
     });
   } finally {
     await session.endSession();
@@ -1731,6 +1703,28 @@ async function applySuccessfulFlutterwavePayment(
 
   const updated = await collection<OrderDocument>(db, "orders").findOne({ id: order.id });
   if (!updated) throw new PaymentVerificationError("The paid order could not be loaded.");
+  await persistPaymentAttempt(updated, outcome.providerReference, {
+    transaction_id: transactionId,
+    amount_cents: outcome.amountCents,
+    currency: outcome.currency,
+    payment_method: outcome.paymentMethod ?? "Flutterwave",
+    status: "paid",
+    ...(duplicateTransaction
+      ? {
+          failure_category: "verification_mismatch",
+          failure_source: "unknown",
+          processor_response_message:
+            "A second verified payment was received for an order already paid.",
+        }
+      : {}),
+  });
+  await persistPaymentTransactionDiagnostic(
+    updated,
+    outcome,
+    "paid",
+    duplicateTransaction ? "verification_mismatch" : undefined,
+    duplicateTransaction ? "unknown" : undefined,
+  );
   return { order: updated, alreadyProcessed };
 }
 
@@ -1742,7 +1736,7 @@ export async function verifyAndFinalizeFlutterwavePayment(input: {
 }): Promise<FlutterwaveVerificationResult> {
   let transaction: FlutterwaveTransaction;
   try {
-    transaction = await flutterwaveGateway.verify(input.transactionId);
+    transaction = await verifyFlutterwaveTransaction(input.transactionId);
   } catch (error) {
     if (error instanceof PaymentProviderError && input.expectedTxRef) {
       const { db } = await getMongoDatabase();
@@ -1768,7 +1762,7 @@ export async function verifyAndFinalizeFlutterwavePayment(input: {
     }
     throw error;
   }
-  const outcome = flutterwaveGateway.normalize(transaction);
+  const outcome = paymentOutcome(transaction);
   if (outcome.transactionId !== input.transactionId) {
     throw new PaymentVerificationError("The verified Flutterwave transaction ID did not match.");
   }
@@ -1833,117 +1827,4 @@ export async function verifyAndFinalizeFlutterwavePayment(input: {
     accessToken: createOrderAccessToken(finalized.order.id, finalized.order.guest_id),
     alreadyProcessed: finalized.alreadyProcessed,
   };
-}
-
-export async function claimFlutterwaveWebhookEvent(input: {
-  eventType: string;
-  transactionId: string;
-  transactionStatus: string;
-}): Promise<"claimed" | "processed" | "processing"> {
-  const { db } = await getMongoDatabase();
-  const events = collection<PaymentEventDocument>(db, "payment_events");
-  const providerEventId = flutterwaveWebhookEventId(input);
-  const now = new Date().toISOString();
-  try {
-    await events.insertOne({
-      id: randomUUID(),
-      provider: "flutterwave",
-      provider_event_id: providerEventId,
-      type: input.eventType,
-      status: "processing",
-      attempts: 1,
-      created_at: now,
-      updated_at: now,
-    });
-    return "claimed";
-  } catch (error) {
-    if ((error as { code?: number }).code !== 11000) throw error;
-  }
-
-  const existing = await events.findOne({
-    provider: "flutterwave",
-    provider_event_id: providerEventId,
-  });
-  if (existing?.status === "processed") return "processed";
-  if (
-    existing?.status === "processing" &&
-    Date.now() - new Date(existing.updated_at).getTime() < 5 * 60_000
-  ) {
-    return "processing";
-  }
-  const claimed = await events.updateOne(
-    {
-      provider: "flutterwave",
-      provider_event_id: providerEventId,
-      status: existing?.status,
-      updated_at: existing?.updated_at,
-    },
-    {
-      $set: { status: "processing", updated_at: now },
-      $inc: { attempts: 1 },
-      $unset: { error_code: "" },
-    },
-  );
-  if (claimed.modifiedCount) return "claimed";
-  const current = await events.findOne({
-    provider: "flutterwave",
-    provider_event_id: providerEventId,
-  });
-  return current?.status === "processed" ? "processed" : "processing";
-}
-
-export async function completeFlutterwaveWebhookEvent(input: {
-  eventType: string;
-  transactionId: string;
-  transactionStatus: string;
-  orderId?: string;
-}): Promise<void> {
-  const { db } = await getMongoDatabase();
-  const now = new Date().toISOString();
-  await collection<PaymentEventDocument>(db, "payment_events").updateOne(
-    {
-      provider: "flutterwave",
-      provider_event_id: flutterwaveWebhookEventId(input),
-    },
-    {
-      $set: {
-        status: "processed",
-        ...(input.orderId ? { order_id: input.orderId } : {}),
-        processed_at: now,
-        updated_at: now,
-      },
-      $unset: { error_code: "" },
-    },
-  );
-}
-
-export async function failFlutterwaveWebhookEvent(input: {
-  eventType: string;
-  transactionId: string;
-  transactionStatus: string;
-  errorCode: string;
-}): Promise<void> {
-  const { db } = await getMongoDatabase();
-  await collection<PaymentEventDocument>(db, "payment_events").updateOne(
-    {
-      provider: "flutterwave",
-      provider_event_id: flutterwaveWebhookEventId(input),
-    },
-    {
-      $set: {
-        status: "failed",
-        error_code: input.errorCode.slice(0, 80),
-        updated_at: new Date().toISOString(),
-      },
-    },
-  );
-}
-
-export function flutterwaveWebhookEventId(input: {
-  eventType: string;
-  transactionId: string;
-  transactionStatus: string;
-}): string {
-  const status = input.transactionStatus.trim().toLowerCase() || "unknown";
-  return [input.eventType, input.transactionId, status].map(encodeURIComponent).join(":");
 }
