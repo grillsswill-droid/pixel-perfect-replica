@@ -258,6 +258,43 @@ describe("Flutterwave initialization API route", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("returns a support reference and correlates unexpected initialization errors", async () => {
+    vi.stubEnv("FLW_SECRET_KEY", "FLWSECK-live-unit-test-X");
+    vi.stubEnv("PUBLIC_SITE_URL", "https://grill-swill.vercel.app");
+    const databaseMock = vi
+      .spyOn(mongodb, "getMongoDatabase")
+      .mockRejectedValue(new Error("Database unavailable"));
+    const logMock = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const response = await handleInitializePaymentRequest(
+      new Request("https://grill-swill.vercel.app/api/payments/initialize", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(validPayment),
+      }),
+    );
+    const payload = await response.json();
+
+    expect(response.status).toBe(500);
+    expect(payload).toMatchObject({
+      ok: false,
+      code: "initialization_unknown",
+    });
+    expect(payload.error).toContain("Don't retry yet");
+    const diagnosticId = payload.error.match(/[0-9a-f-]{36}/)?.[0];
+    expect(diagnosticId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(logMock).toHaveBeenCalledWith(
+      "Flutterwave initialization failed",
+      expect.objectContaining({
+        diagnosticId,
+        requestId: validPayment.requestId,
+        attemptRequestId: validPayment.attemptRequestId,
+        error: expect.any(Error),
+      }),
+    );
+    expect(databaseMock).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { label: "missing", secretKey: undefined, code: "missing_secret_key" },
     { label: "public", secretKey: "FLWPUBK-live-unit-test-X", code: "invalid_secret_key" },
